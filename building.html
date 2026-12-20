@@ -9,7 +9,7 @@
 </style>
 <header><div><h1>物流站 · 建筑外观复原</h1><p>拖动旋转 · 滚轮缩放 · 右键或双指平移</p></div><span id="name">照片参考 / 外观近似模型</span></header>
 <main>
-<div class="viewer"><span class="badge">照片 → 可编辑几何 → 网页 3D</span><model-viewer id="viewer" src="./logistics-building.glb" alt="根据建筑照片制作的物流站外观近似模型，含蓝窗、装卸口、弧形楼体和场院" camera-controls shadow-intensity="1" exposure="0.85" environment-image="neutral" interaction-prompt="auto" camera-orbit="-18deg 72deg 210m" field-of-view="35deg" min-camera-orbit="auto 5deg auto" max-camera-orbit="auto 89deg auto"></model-viewer></div>
+<div class="viewer"><span class="badge">照片 → 可编辑几何 → 网页 3D</span><model-viewer id="viewer" src="./logistics-building.glb" alt="根据建筑照片制作的物流站外观近似模型，含蓝窗、装卸口、弧形楼体和场院" camera-controls shadow-intensity="1" exposure="0.85" environment-image="neutral" interaction-prompt="auto" camera-orbit="-18deg 72deg auto" field-of-view="35deg" min-camera-orbit="auto 5deg auto" max-camera-orbit="auto 89deg auto"></model-viewer></div>
 <div class="controls"><button id="reset">整体视角</button><button id="front">正面立面</button><button id="roof">屋顶俯视</button><button id="rotate" aria-pressed="false">自动旋转</button><a class="download" id="download" href="./logistics-building.glb" download="logistics-building.glb">下载 GLB</a><a class="download" href="./logistics-building.blend" download>Blender 源文件</a><label class="upload">打开其他 GLB<input id="file" type="file" accept=".glb"></label><span id="status" role="status" aria-live="polite">正在加载建筑…</span></div>
 <p id="error" role="alert" hidden></p>
 <footer>依据原始建筑照片及后续现场照片制作。正面参照照片，背面、进深与尺寸为推测；车辆为简化陪衬。此模型用于网页展示，不作为测绘或施工依据。</footer>
@@ -22,7 +22,7 @@ viewer.addEventListener('load',()=>{status.textContent='模型已就绪';error.h
 viewer.addEventListener('error',()=>{status.textContent='加载失败';error.textContent='无法读取模型。请确认文件是完整的 GLB 格式，并通过本地服务器打开本页。';error.hidden=false;download.hidden=true});
 document.querySelector('#file').addEventListener('change',event=>{const file=event.target.files[0];if(!file)return;if(!/\.glb$/i.test(file.name)){error.textContent='请选择 .glb 模型文件。';error.hidden=false;return}if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(file);status.textContent='正在加载…';error.hidden=true;download.hidden=true;viewer.cameraOrbit='-18deg 72deg auto';viewer.src=objectUrl;document.querySelector('#name').textContent=file.name;download.href=objectUrl;download.download=file.name});
 document.querySelector('#rotate').addEventListener('click',event=>{viewer.autoRotate=!viewer.autoRotate;event.target.setAttribute('aria-pressed',String(viewer.autoRotate));event.target.textContent=viewer.autoRotate?'停止旋转':'自动旋转'});
-function setView(orbit){viewer.autoRotate=false;const rotate=document.querySelector('#rotate');rotate.setAttribute('aria-pressed','false');rotate.textContent='自动旋转';viewer.cameraOrbit=objectUrl?orbit:orbit.replace('auto','210m');viewer.cameraTarget='auto auto auto';viewer.fieldOfView='35deg';viewer.jumpCameraToGoal()}
+function setView(orbit){viewer.autoRotate=false;const rotate=document.querySelector('#rotate');rotate.setAttribute('aria-pressed','false');rotate.textContent='自动旋转';viewer.cameraOrbit=orbit;viewer.cameraTarget='auto auto auto';viewer.fieldOfView='35deg';viewer.jumpCameraToGoal()}
 document.querySelector('#reset').addEventListener('click',()=>setView('-18deg 72deg auto'));
 document.querySelector('#front').addEventListener('click',()=>setView('0deg 85deg auto'));
 document.querySelector('#roof').addEventListener('click',()=>setView('-15deg 20deg auto'));

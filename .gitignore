@@ -5,3 +5,8 @@ Thumbs.db
 *.log
 .env
 .env.*
+
+# Local-only photo references for views 8-10
+reference-garden.jpg
+reference-perimeter.jpg
+reference-welcome.jpg

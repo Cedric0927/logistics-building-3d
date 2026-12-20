@@ -13,7 +13,7 @@ function walk(i,parent=new THREE.Matrix4()){
   const n=gltf.nodes[i],local=new THREE.Matrix4();
   if(n.matrix)local.fromArray(n.matrix);else local.compose(new THREE.Vector3(...(n.translation||[0,0,0])),new THREE.Quaternion(...(n.rotation||[0,0,0,1])),new THREE.Vector3(...(n.scale||[1,1,1])));
   const world=parent.clone().multiply(local);
-  if(n.mesh!==undefined){const bounds=new THREE.Box3();for(const p of gltf.meshes[n.mesh].primitives){const a=gltf.accessors[p.attributes.POSITION];bounds.union(new THREE.Box3(new THREE.Vector3(...a.min),new THREE.Vector3(...a.max)).applyMatrix4(world))}const triangles=[];if(/^(Entrance|Stairs|Gate|Security)/.test(n.name))for(const p of gltf.meshes[n.mesh].primitives){const pos=accessor(p.attributes.POSITION),ids=p.indices===undefined?Array.from({length:pos.length/3},(_,i)=>i):accessor(p.indices);for(let k=0;k<ids.length;k+=3)triangles.push(ids.slice(k,k+3).map(i=>new THREE.Vector3(...pos.slice(i*3,i*3+3)).applyMatrix4(world)))}parts.push({name:n.name.replaceAll('_',' '),bounds,triangles})}
+  if(n.mesh!==undefined){const bounds=new THREE.Box3();for(const p of gltf.meshes[n.mesh].primitives){const a=gltf.accessors[p.attributes.POSITION];bounds.union(new THREE.Box3(new THREE.Vector3(...a.min),new THREE.Vector3(...a.max)).applyMatrix4(world))}const triangles=[];if(/^(Entrance|Stairs|Gate|Security|Roadside|Planting|Garden|Walk|Parking|Welcome|Yard)/.test(n.name))for(const p of gltf.meshes[n.mesh].primitives){const pos=accessor(p.attributes.POSITION),ids=p.indices===undefined?Array.from({length:pos.length/3},(_,i)=>i):accessor(p.indices);for(let k=0;k<ids.length;k+=3)triangles.push(ids.slice(k,k+3).map(i=>new THREE.Vector3(...pos.slice(i*3,i*3+3)).applyMatrix4(world)))}parts.push({name:n.name.replaceAll('_',' '),bounds,triangles})}
   for(const c of n.children||[])walk(c,world);
 }
 for(const i of gltf.scenes[gltf.scene||0].nodes)walk(i);
@@ -75,13 +75,13 @@ test('both roadside gates face one road and their vehicle channels cross the act
   const road=part('Roadside / shared external road');
   assert(road.min.z>72 && road.max.z>88,'External road must be in front of the office, not beside it');
   assert(road.min.x< -100 && road.max.x>=59,'Road must run parallel to the full front elevation');
-  for(const [gate,cx] of [[1,-48],[2,20]]){
+  for(const [gate,cx] of [[1,-137],[2,48]]){
     const crossing=part('Gate'+gate+' / zebra crossing');
     assert(crossing.min.z>road.min.z-6 && crossing.max.z<road.min.z+1);
     assert(cx>road.min.x && cx<road.max.x);
     // Probe across both the old and new fence lines at truck-body height.
-    const obstacles=parts.filter(p=>/^(Gate|Security)/.test(p.name));
-    for(const offset of [2.7,4,5.3]){
+    const obstacles=parts.filter(p=>/^(Gate|Security|Roadside|Planting)/.test(p.name));
+    for(const offset of (gate===1?[-5.3,-4,-2.7,2.7,4,5.3]:[2.7,4,5.3])){
       const a=new THREE.Vector3(cx+offset,1.5,75),ray=new THREE.Ray(a,new THREE.Vector3(0,0,-1));
       for(const p of obstacles)for(const tri of p.triangles){
         const hit=ray.intersectTriangle(...tri,false,new THREE.Vector3());
@@ -89,4 +89,97 @@ test('both roadside gates face one road and their vehicle channels cross the act
       }
     }
   }
+});
+
+test('the entire forecourt meets the loading yard at the same elevation',()=>{
+  const yard=part('Site / foundation'),front=part('FrontAccess / continuous forecourt');
+  assert(front.min.x<=yard.min.x && front.max.x>=yard.max.x);
+  assert(Math.abs(front.min.z-yard.max.z)<.001);
+  assert(Math.abs(front.max.y-yard.max.y)<.001);
+});
+
+test('bridge sight line clears the yard screen and the signs face both ways',()=>{
+  const deck=part('Bridge / structural deck'),panels=part('Bridge / orange safety panels');
+  assert(part('Entrance / stair enclosure rear panels').max.y<deck.max.y);
+  assert(panels.min.x>deck.max.x-.25);
+  for(let i=0;i<12;i++){
+    assert(part('Bridge / inside legend '+i).max.x<panels.min.x);
+    assert(part('Bridge / outside legend '+i).min.x>panels.max.x);
+  }
+});
+
+test('ladder marking faces the exit and the fence returns to the booth',()=>{
+  const x=b=>(b.min.x+b.max.x)/2;
+  assert(Math.abs(x(part('Entrance / pedestrian ladder rungs'))-x(part('Entrance / one-way exit rotor')))<.02);
+  assert(Math.abs(part('Entrance / mesh fence posts').min.x-part('Entrance / guard booth floor').max.x)<.15);
+});
+
+test('street views flank the two end towers and exit markings bypass the red kiosk',()=>{
+  assert(part('Gate1 / rounded kiosk base').max.x<part('West / terminal tower').min.x);
+  assert(part('Gate2 / red duty booth').min.x>part('Right / rounded corner tower').max.x);
+  assert(part('Gate2 / lane arrow stem').min.x>part('Gate2 / red duty booth').max.x);
+  for(const i of [1,2]){
+    const letters=part('Gate'+i+' / SF wall lettering'),wall=part('Gate'+i+' / monument wall');
+    assert(letters.min.z>wall.max.z && letters.max.z<wall.max.z+.2);
+    assert(letters.min.x>=wall.min.x && letters.max.x<=wall.max.x);
+  }
+});
+
+test('the exit turns left at the perimeter and reaches the right-hand zebra crossing',()=>{
+  const route=PERSON_EXIT.slice(PERSON_EXIT.findIndex(p=>p[2]>=34.1));
+  const corner=route.findIndex(p=>p[2]>=63);
+  assert(corner>0 && route[corner+1][0]>route[corner][0]);
+  const [x,,z]=route.at(-1),crossing=part('Gate2 / zebra crossing');
+  assert(x>crossing.min.x&&x<crossing.max.x&&z>crossing.min.z&&z<crossing.max.z);
+  assert.deepEqual(JSON.parse(fs.readFileSync(new URL('./circulation-layout.json',import.meta.url))).exit,PERSON_EXIT);
+  for(let i=1;i<route.length;i++){
+    const a=new THREE.Vector3(...route[i-1]),b=new THREE.Vector3(...route[i]);
+    const dir=b.clone().sub(a).normalize(),length=a.distanceTo(b);
+    for(const h of [.32,1,1.61])for(const offset of [-.27,0,.27]){
+      const origin=new THREE.Vector3(a.x+offset*dir.z,h,a.z-offset*dir.x);
+      const ray=new THREE.Ray(origin,dir);
+      const extent=new THREE.Box3().setFromPoints([origin,ray.at(length,new THREE.Vector3())]);
+      const hit=new THREE.Vector3();
+      for(const p of parts){
+        if(!p.bounds.intersectsBox(extent))continue;
+        for(const tri of p.triangles)if(ray.intersectTriangle(...tri,false,hit)){
+          assert(hit.distanceTo(origin)>length,'Walk intersects '+p.name+' at '+hit.toArray());
+        }
+      }
+    }
+  }
+});
+
+test('the welcome lettering faces the right gate and struts are on the dock side',()=>{
+  const panel=part('Welcome / perforated panels'),back=part('Welcome / rear braces');
+  assert(back.max.z<panel.min.z);
+  const letters=parts.filter(p=>p.name.startsWith('Welcome / raised type'));
+  assert.equal(letters.length,11);
+  for(const {bounds} of letters)assert(bounds.min.z>panel.max.z && bounds.max.z<part('Gate2 / red duty booth').min.z);
+});
+
+test('rear hall runs flush to the west tower and retains the east service elevation',()=>{
+  const tower=part('West / terminal tower');
+  const shell=part('Warehouse / corrugated upper shell');
+  const near=(a,b)=>assert(Math.abs(a-b)<.001,`Expected ${a} to align with ${b}`);
+  for(const name of ['lower wall base','corrugated upper shell','eave closure']){
+    const bounds=part('Warehouse / '+name);
+    near(bounds.min.x,tower.min.x);
+    near(bounds.max.x,32);
+  }
+  // The outermost cylindrical seams straddle the wall line by their radius.
+  const seams=part('Warehouse / roof standing seams');
+  assert(seams.min.x<shell.min.x && seams.min.x>=shell.min.x-.023);
+  assert(seams.max.x>shell.max.x && seams.max.x<=shell.max.x+.023);
+  near(shell.max.z,tower.min.z);
+  near(part('Warehouse / east service canopy').min.x,shell.max.x);
+  near(part('Warehouse / west vertical sheet seams').max.x,shell.min.x+.0025);
+  near(part('Warehouse / blue plinth').min.x,shell.min.x-.075);
+  for(const name of ['low pitch roof','roof edge fascia']){
+    const roof=part('Warehouse / '+name);
+    near(roof.min.x,shell.min.x-.25);
+    near(roof.max.x,shell.max.x+.25);
+  }
+  const info=JSON.parse(fs.readFileSync(new URL('./building-info.json',import.meta.url)));
+  near(info.estimatedDimensionsMeters.rearHallWidth,shell.max.x-shell.min.x);
 });

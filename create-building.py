@@ -26,19 +26,17 @@ def png(path, width, height, pixel):
         return struct.pack('!I', len(data)) + tag + data + struct.pack('!I', zlib.crc32(tag + data) & 0xffffffff)
     raw = b''.join(b'\0' + bytes(c for x in range(width) for c in pixel(x, y)) for y in range(height))
     path.write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!2I5B', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
-
 def tile_pixel(x, y):
-    line = x % 32 < 1 or y % 16 < 1
-    n = random.randint(-3, 3)
-    base = 168 if line else 212 + ((x // 32 * 13 + y // 16 * 7) % 9 - 4)
-    return tuple(max(0, min(255, base + n + c)) for c in (3, 1, -3))
+    grout = x % 16 == 0 or y % 32 == 0
+    n = random.randint(-4, 4) + ((x//16*17+y//32*3)%11-5)
+    base = 166 if grout else 219
+    return (base+n,base+n,base+2+n)
 
-def glass_pixel(x, y):
-    sky = y / 255
-    reflection = 14 * math.sin(x * .065 + y * .028) + 9 * math.sin(x * .12 - y * .03)
-    if y > 160:
-        reflection -= (math.sin(x * .15) * math.sin(y * .14) + 1) * 13
-    return (int(53 + sky * 18 + reflection * .4), int(109 - sky * 21 + reflection * .7), int(143 - sky * 42 + reflection))
+def glass_pixel(x,y):
+    sky = y/255
+    reflection=math.cos(math.tau*x/256)*7+math.sin(math.tau*(x*2+y)/256)*5
+    reflection+=min(0,(y-165)/6) if y>130 else 0
+    return (int(26+reflection*.4),int(126-56*sky+reflection),int(172-70*sky+reflection))
 
 png(ROOT / 'facade-tiles.png', 512, 512, tile_pixel)
 png(ROOT / 'glass-reflection.png', 256, 256, glass_pixel)
@@ -65,7 +63,7 @@ def mat(name, color, rough=.65, metal=0, texture=None, emission=0):
 
 TILE = mat('Ivory ceramic mosaic', (.73, .72, .69), texture='facade-tiles.png')
 ROOF = mat('Roof weathered concrete', (.43, .47, .46))
-BLUE = mat('Blue aluminum frames', (.025, .21, .32), .32, .45)
+BLUE = mat('Blue aluminum frames', (.015, .10, .19), .32, .45)
 GLASS = mat('Reflective blue glazing', (.08, .26, .37), .23, .25, 'glass-reflection.png')
 GLASS_DARK = mat('Unlit ground floor glazing', (.018, .04, .055), .38, .2)
 METAL = mat('Galvanized silver', (.49, .56, .56), .4, .65)
@@ -76,7 +74,6 @@ TYRE = mat('Rubber', (.018, .022, .024), .95)
 RED = mat('Red LED', (.95, .035, .018), .5, 0, emission=1.8)
 GREEN = mat('Green LED', (.12, .65, .13), .5, 0, emission=1.2)
 YELLOW = mat('Safety yellow', (.95, .63, .035), .65)
-GROUND = mat('Concrete forecourt', (.49, .47, .41), .92)
 LINE = mat('Road marking warm white', (.87, .86, .78), .9)
 RIM = mat('Wheel rim', (.37, .40, .4), .4, .65)
 
@@ -147,9 +144,31 @@ if '--font' in sys.argv:
 font_path = next((p for p in font_candidates if p.is_file()), None)
 FONT = bpy.data.fonts.load(str(font_path)) if font_path else None
 
-# Estimated main envelope: 64 m frontage, four storeys, a 12 m deep wing.
-# Front faces negative Y. Rear and end elevations below are deliberately simplified.
-box('Site / foundation', (-25.25,21.5,-.22), (160.5,102,.42), GROUND)
+# World coordinates in metres, street at negative Y. Gate offsets are estimates.
+GATES=(-137,48)
+INK=mat('Sign ink',(.014,.026,.039),.32,.22)
+PAINT=mat('Red enamel',(.62,.012,.008),.42)
+CHROME=mat('Stainless handrails',(.73,.80,.84),.19,.83)
+CANOPY=mat('Marine blue cladding',(.045,.20,.29),.48,.38)
+# Segmented ring, lettering and registration dot. Sign local +X runs left to right.
+def badge(name,center,r,colour=INK,east=False):
+    def point(u,v,d=0):
+        x,y,z=center
+        return (x+d,y+r*u,z+r*v) if east else (x+r*u,y-d,z+r*v)
+    for i in range(64):
+        if i%16 in (7,8):continue
+        def rim(k):return point(.91*math.cos(k*math.tau/64),.91*math.sin(k*math.tau/64))
+        tube(name+' / ring',rim(i),rim(i+1),.083*r,colour)
+    text(name+' / letters','SF',point(-.05,0,.015),1.32*r,colour,(math.pi/2,0,math.pi/2 if east else 0))
+    tube(name+' / red dot',point(.46,.02),point(.46,.02,.03),r*.09,PAINT,12)
+
+def concrete(x,y):
+    tone=random.randint(-10,10)+round(3*math.sin(y*.11)+2*math.cos(x*.08))
+    if x==0 or y==0:tone-=28
+    return tuple(v+tone for v in (189,187,179))
+png(ROOT/'concrete.png',512,512,concrete)
+GROUND=mat('Jointed concrete',(.48,.46,.4),.95,texture='concrete.png')
+box('Site / foundation',(-44,21.5,-.22),(228,102,.42),GROUND)
 box('Main / upper three storeys', (-1,0,10.30), (53,12,11.6), TILE)
 box('Main / loading hall back wall', (-1,4.2,2.15), (53,3.6,4.3), ROOF)
 box('Main / loading platform', (-1,-2.15,.31), (53,9,.6), ROOF)
@@ -176,17 +195,21 @@ tube('Right / door split',(29.5,-8.1,0),(29.5,-8.1,3.6),.035,METAL)
 def front_window(section, x, y, z, w=1.65, h=2.0, tall=False, opened=False):
     box(section+' / recess',(x,y+.015,z),(w+.20,.09,h+.2),DARK)
     box(section+' / glazing',(x,y-.045,z),(w,.06,h),GLASS)
-    t=.075
-    for px in (x-w/2,x+w/2,x):
-        box(section+' / blue frames',(px,y-.11,z),(t,.13,h+.10),BLUE)
-    levels=[-h/2,h/2] + ([-h/6,h/6] if tall else [h*.20])
+    t=.055
+    split=[0] if tall else [-w*.23,w*.23]
+    for dx in [-w/2,w/2]+split:
+        box(section+' / blue frames',(x+dx,y-.11,z),(t,.095,h+.065),BLUE)
+    levels=[-.5,-.25,0,.25,.5] if tall else [-.5,-.26,.26,.5]
     for dz in levels:
-        box(section+' / blue frames',(x,y-.12,z+dz),(w+.08,.14,t),BLUE)
-    box(section+' / sill',(x,y-.15,z-h/2-.09),(w+.24,.27,.09),METAL)
+        box(section+' / blue frames',(x,y-.12,z+dz*h),(w+.055,.09,t),BLUE)
+    box(section+' / sill',(x,y-.10,z-h/2-.045),(w+.12,.17,.055),METAL)
     if opened:
-        # Small top-hinged sash tipped toward the yard.
-        box(section+' / open casement',(x+w/4,y-.34,z-.12),(w/2-.09,.045,h*.56),GLASS)
-        tube(section+' / open casement edge',(x+.05,y-.44,z-h*.39),(x+w/2-.05,y-.44,z-h*.39),.035,BLUE)
+        # Top hinge and tilted centre sash.
+        pts=[(x+dx*w,y-.18-depth,z+dz*h) for dx,dz,depth in
+             ((-.21,.245,0),(-.21,-.20,.38),(.21,-.20,.38),(.21,.245,0))]
+        poly(section+' / open casement',GLASS,pts,[(0,1,2,3)])
+        for i in range(4):
+            tube(section+' / open casement edge',pts[i],pts[(i+1)%4],.03,BLUE)
 
 xs=[-24.8+i*4.13 for i in range(13)]
 for row,z in enumerate((6.6,10.05,13.5)):
@@ -222,7 +245,7 @@ for i in range(12):
     box(section+' / dock step',(x,-7.03,.22),(3.5,.5,.25),ROOF)
 
 # Canopy: thin corrugated roof, fascia, brackets, drain and wall services.
-box('Loading / canopy',(-1,-7,4.55),(53.6,2.2,.14),METAL)
+box('Loading / canopy',(-1,-7,4.55),(53.6,2.2,.14),CANOPY)
 box('Loading / canopy front fascia',(-1,-8.08,4.42),(53.8,.14,.27),DARK)
 for i in range(80):
     box('Loading / canopy seams',(-27.5+i*.67,-7,4.65),(.025,2.1,.035),ROOF)
@@ -276,12 +299,7 @@ for x in (-2,9,23,32):
 box('Roof / rooftop access', (20,3.4,17.5),(6,4,2.4),TILE)
 box('Roof / rooftop access cap',(20,3.4,18.75),(6.2,4.2,.12),METAL)
 
-# Approximation of the visible SF facade emblem, built as actual geometry.
-for i in range(64):
-    a=i*math.tau/64
-    b=(i+1)*math.tau/64
-    tube('Right / circular SF emblem',(32.45+1.05*math.cos(a),-8.02,14.5+1.05*math.sin(a)),(32.45+1.05*math.cos(b),-8.02,14.5+1.05*math.sin(b)),.105,DARK,8)
-text('Right / SF letters','SF',(32.45,-8.16,14.5),1.08,DARK)
+badge('Right / circular SF emblem',(32.24,-8.05,14.20),1.30)
 
 # Inferred hidden elevations, intentionally lower-detail than photographed facade.
 for row,z in enumerate((6.6,10.05,13.5)):
@@ -296,8 +314,7 @@ for x in (-20,0,20):
     box('Rear / service doors',(x,6.13,1.65),(2.3,.10,3),DARK)
 
 # Yard markings and a few simple vehicles give scale without copying people.
-for x in (-27,-20,-13,-6,1,8,15,22,29):
-    box('Yard / parking stripes',(x,-16,.008),(.08,13,.016),LINE)
+
 box('Yard / stop line',(0,-9.3,.015),(65,.09,.02),LINE)
 box('Yard / lane edge',(0,-24.4,.015),(69,.09,.02),LINE)
 for x in (-20,-3,14):
@@ -313,6 +330,15 @@ def vehicle(name,x,y,kind='van',angle=0):
         box(name+' / '+part,p(*c),size,material,angle)
     truck=kind=='truck'
     length=6.1 if truck else 5.1
+    if truck:
+        for dx in (-1.23,1.23):
+            for k in range(19):
+                vbox('cargo side ribs',(dx,-1.12+k*.217,2.15),(.045,.02,2.7),METAL)
+        for h in (.90,.98,1.06,1.14,1.22):
+            vbox('grille insert',(0,-2.87,h),(1.23,.05,.048),DARK)
+        vbox('cab header',(0,-2.16,2.42),(2.12,1.36,.33),WHITE)
+        for dx in (-.77,.77):
+            vbox('windscreen pillar',(dx,-2.905,1.95),(.045,.05,.88),WHITE)
     vbox('chassis',(0,0,.57),(2.05,length,.27),DARK)
     if truck:
         vbox('cargo',(0,.9,2.15),(2.45,4.3,2.8),WHITE)
@@ -350,11 +376,6 @@ for x in (-29.0,-27.2,33,35):
     box('Yard / safety bollards',(x,-10,.53),(.38,.38,1.05),YELLOW)
     for z in (.25,.65):
         box('Yard / bollard bands',(x,-10,z),(.40,.40,.14),DARK)
-for x in (-103.5,52.5):
-    tube('Yard / fence rail',(x,-23,1.08),(x,-7,1.08),.04,METAL)
-    for i in range(33):
-        y=-23+i*.5
-        tube('Yard / fence posts',(x,y,0),(x,y,1.12),.028,METAL)
 for x in (-22.5,11,20):
     box('Loading / parcels',(x,-7.9,.8),(.7,.7,.8),ROOF)
 
@@ -364,7 +385,7 @@ def bridge_pixel(x, y):
     x, y = x % 128, y % 128
     d = min(abs(x-y), abs(x+y-127))
     edge = min(x,y,127-x,127-y)
-    value = 148 if edge < 2 or d < 2 else 64 + (17 if x > y else 0) + (10 if x+y > 127 else 0)
+    value = 148 if edge < 2 or d < 2 else 78 + (20 if x > y else 0) + (16 if x+y > 127 else 0) + (19 if (x+y)%5==0 else 0)
     value += 5 if (x*3+y*5) % 11 < 3 else -3
     return (value, value+2, value+1)
 png(ROOT/'bridge-pavers.png',512,512,bridge_pixel)
@@ -415,7 +436,7 @@ for i in range(12):
     text(section+' / identifier',f'卸货区 {i+13:02d}' if FONT else f'DOCK {i+13:02d}',(x,-8.29,4.07),.24,RED,font=FONT)
     box('LeftWing / dock bumpers',(x,-6.77,.50),(1.5,.24,.25),DARK)
     box('LeftWing / dock steps',(x,-7.03,.22),(3.5,.5,.25),ROOF)
-box('LeftWing / canopy',(-65.5,-7,4.55),(53.6,2.2,.14),METAL)
+box('LeftWing / canopy',(-65.5,-7,4.55),(53.6,2.2,.14),CANOPY)
 box('LeftWing / canopy fascia',(-65.5,-8.08,4.42),(53.8,.14,.27),DARK)
 for i in range(80):
     box('LeftWing / canopy seams',(-92+i*.67,-7,4.65),(.025,2.1,.035),ROOF)
@@ -436,11 +457,42 @@ for i,a in enumerate(outer):
     tube('LeftWing / outer roof rails',(*a,17.6),(*b,17.6),.025,METAL)
     tube('LeftWing / outer roof posts',(*a,17.16),(*a,17.6),.018,METAL)
 box('LeftWing / outer entrance',(-96.3,-7.99,1.7),(2.7,.12,3.2),GLASS_DARK)
-for x in (-95,-70,-48):
+# A recessed run of windows continues past the intermediate stair tower in photo 2.
+# The number of bays and depth of the west return remain provisional.
+west_end=-129.65
+box('West / office extension',(-110.825,0,10.3),(20.65,12,11.6),TILE)
+box('West / parapet',(-110.825,-5.96,16.40),(20.65,.2,.65),TILE)
+box('West / roof',(-110.825,0,16.18),(20.65,12,.19),ROOF)
+box('West / recessed ground floor',(-110.825,.9,2.25),(20.65,10.2,4.5),ROOF)
+box('West / service canopy',(-110.825,-6.12,4.55),(20.65,4.05,.16),CANOPY)
+box('West / cornice',(-110.825,-6.42,11.66),(20.65,.34,.14),DARK)
+for i in range(5):
+    x=-102.565-4.13*i
+    for z in (6.6,10.05,13.5):
+        front_window('West / windows',x,-6.1,z,1.65,2.05)
+    box('West / recessed openings',(x,-4.28,2.1),(3.6,.10,3.65),GLASS_DARK)
+    box('West / posts',(x-2,-5.7,2.25),(.28,.54,4.5),TILE)
+# Only the street-facing corners are rounded. The square rear meets the hall.
+end=[(-121.15,6),(west_end,6)]+[
+    (x,y) for x,y in round_outline(west_end,-121.15,-7.9,6,1.7) if y<0
+]
+prism('West / terminal tower',end,0,17,TILE)
+prism('West / roof cap',end,17,17.18,ROOF)
+for z in (6.6,10.05,13.5):
+    for x in (-125.65,-123.65):
+        front_window('West / tower windows',x,-7.98,z,1.35,2.8,True)
+    for y in (-3.8,.3,3.5):
+        box('West / side glazing',(west_end-.04,y,z),(.08,1.1,1.85),GLASS)
+badge('West / circular SF emblem',(-127.6,-8.04,14.2),1.28)
+for z in (16.95,17.18):
+    tube('West / roof rail',(-121.15,-6,z),(-100.5,-6,z),.025,METAL)
+for i in range(37):
+    x=-121.15+.57*i
+    tube('West / balusters',(x,-6,16.7),(x,-6,17.18),.018,METAL,5)
+for x in (-126,-95,-70,-48):
     box('LeftWing / roof access',(x,3,17.2),(3.6,3,1.8),TILE)
     box('LeftWing / roof access caps',(x,3,18.15),(3.8,3.2,.14),METAL)
-for x in (-96,-89,-82,-75,-68,-61,-54,-47,-40):
-    box('LeftWing / parking stripes',(x,-16,.008),(.08,13,.016),LINE)
+
 box('LeftWing / stop line',(-66,-9.3,.015),(66,.09,.02),LINE)
 box('LeftWing / lane edge',(-66,-24.4,.015),(66,.09,.02),LINE)
 for x in (-89,-67,-51):
@@ -451,15 +503,18 @@ for x in (-89,-67,-51):
 for z in (10.95,14.55):
     for x in (-34.45,-31.55):
         front_window('Center / tall entrance windows',x,-7.98,z,w=2.05,h=2.8,tall=True)
-box('Center / entry door glazing',(-33,-7.99,6.66),(3.8,.10,2.52),GLASS_DARK)
-for x in (-35.04,-33,-30.96):
-    box('Center / entry aluminum mullions',(x,-8.1,6.72),(.12,.16,2.64),METAL)
-box('Center / entry door header',(-33,-8.1,8.04),(4.2,.18,.13),METAL)
-for x in (-33.25,-32.75):
-    tube('Center / door pull handles',(x,-8.23,6.42),(x,-8.23,6.90),.026,METAL)
-box('Center / SF entrance sign',(-33,-8.23,8.58),(6.6,.32,1.05),DARK)
-text('Center / SF EXPRESS lettering','SF EXPRESS',(-33,-8.405,8.74),.52,SIGNWHITE)
-text('Center / SF Chinese lettering','顺丰速运' if FONT else 'LOGISTICS',(-33,-8.415,8.35),.24,SIGNWHITE,font=FONT)
+box('Center / entry door glazing',(-33,-7.99,6.66),(4.26,.10,2.52),GLASS_DARK)
+for x in (-35.2,-33,-30.8):
+    box('Center / entry aluminum mullions',(x,-8.11,6.72),(.48,.25,2.64),METAL)
+for x in (-34.1,-31.9):
+    box('Center / paired doors',(x,-8.09,6.66),(.044,.06,2.52),METAL)
+    for dx in (-.1,.1):
+        tube('Center / door pulls',(x+dx,-8.19,6.35),(x+dx,-8.19,6.9),.019,CHROME)
+box('Center / entry door header',(-33,-8.1,8.04),(4.8,.18,.13),METAL)
+box('Center / SF entrance sign',(-33,-8.23,8.58),(6.6,.32,1.35),INK)
+badge('Center / illuminated crest',(-34.07,-8.44,8.58),.44,SIGNWHITE)
+text('Center / SF EXPRESS lettering','EXPRESS',(-32.64,-8.405,8.74),.40,SIGNWHITE)
+text('Center / SF Chinese lettering','顺 丰 速 运' if FONT else 'LOGISTICS',(-32.64,-8.415,8.40),.24,SIGNWHITE,font=FONT)
 box('Center / ground service entry',(-33,-7.99,1.65),(2.2,.10,3.1),GLASS_DARK)
 
 # Elevated walkway, supported by columns and cross beams (estimated deck +5.40m).
@@ -476,22 +531,24 @@ for x in (-35.12,-30.88):
 def handrail(name,a,b):
     # a/b are points on the walking surface; rails follow slope on stairs.
     for height,r in ((1.1,.048),(.55,.025),(.13,.021)):
-        tube(name+' / rails',(a[0],a[1],a[2]+height),(b[0],b[1],b[2]+height),r,METAL,10)
+        tube(name+' / rails',(a[0],a[1],a[2]+height),(b[0],b[1],b[2]+height),r,CHROME,10)
     distance=(Vector(b)-Vector(a)).length
-    n=max(1,math.ceil(distance/.28))
+    n=max(1,math.ceil(distance/.16))
     for i in range(n+1):
         t=i/n;p=Vector(a).lerp(Vector(b),t)
-        tube(name+' / balusters',(p.x,p.y,p.z+.04),(p.x,p.y,p.z+1.1),.017,METAL,6)
+        tube(name+' / balusters',(p.x,p.y,p.z+.04),(p.x,p.y,p.z+1.1),.017,CHROME,6)
 for x in (-35.16,-30.84):
     handrail('Bridge / stainless guardrails',(x,-8.2,DECK),(x,-27,DECK))
 
-# Orange warning panels attached to the two sides, matching the photographed bridge.
-for side,phrase in ((-1,'上下楼梯注意安全文明通行'),(1,'注意安全严禁翻越文明通行')):
-    x=-33+side*2.19
-    for i,char in enumerate(phrase):
-        y=-10.1-i*1.55
-        box('Bridge / orange safety panels',(x,y,DECK+.60),(.055,1.25,.83),ORANGE)
-        text('Bridge / safety text '+str(side)+' '+str(i),char if FONT else '!',(x+side*.034,y,DECK+.60),.63,SIGNWHITE,rotation=(math.pi/2,0,side*math.pi/2),font=FONT)
+# Bridge approach: users see the right-hand lettering. Keep the outside face
+# visible from the loading apron. The obscured characters are approximated.
+legend='人人有责筑牢安全生产防线'
+for i,char in enumerate(legend):
+    y=-10.1-i*1.49
+    box('Bridge / orange safety panels',(-30.84,y,DECK+.60),(.055,1.27,.83),ORANGE)
+    for face,side in [('inside',-1),('outside',1)]:
+        letter=char if side==-1 else legend[-1-i]
+        text('Bridge / '+face+' legend '+str(i),letter if FONT else '!',(-30.84+side*.038,y,DECK+.60),.66,SIGNWHITE,rotation=(math.pi/2,0,side*math.pi/2),font=FONT)
 
 # User-confirmed stair direction: west/up from the internal left door, U-turn, east/up to bridge.
 # The bridge end itself is the upper landing, avoiding a second ground-level turn.
@@ -540,8 +597,8 @@ WIRE=mat('Silver security wire',(.43,.51,.51),.35,.65)
 def east_window(name,y,z,w,h,panes):
     box(name+' / recess',(34.535,y,z),(.08,w+.18,h+.18),DARK)
     box(name+' / glazing',(34.585,y,z),(.045,w,h),GLASS)
-    for i in range(panes+1):
-        yy=y-w/2+w*i/panes
+    for fraction in ((0,.24,.76,1) if panes==3 else (0,1)):
+        yy=y+w*(fraction-.5)
         box(name+' / blue mullions',(34.65,yy,z),(.13,.075,h+.1),BLUE)
     for dz in (-h/2,h/2,-.20):
         box(name+' / blue transoms',(34.66,y,z+dz),(.14,w+.08,.075),BLUE)
@@ -555,34 +612,46 @@ for y in (-4.8,5.3):
 for z in (8.3,11.75):
     box('RightSide / floor joints',(34.57,-.6,z),(.07,10.8,.065),ROOF)
 # Photographed blue-green entrance canopy and arched trim.
-box('Right / projecting blue entrance canopy',(29.5,-8.62,3.95),(5.35,1.8,.30),BLUE)
-box('Right / canopy silver cap',(29.5,-8.62,4.12),(5.45,1.9,.06),METAL)
+box('Right / projecting blue entrance canopy',(29.5,-8.62,3.85),(5.35,1.8,.64),CANOPY)
+box('Right / canopy silver cap',(29.5,-8.62,4.17),(5.45,1.9,.06),METAL)
+text('Right / D portal','D',(29.5,-9.545,3.84),.49,WHITE)
+for x in (27.1,31.9):
+    for z in (3.65,3.77,3.89,4.01):
+        box('Right / canopy fins',(x,-9.54,z),(.56,.08,.045),DARK)
 for i in range(24):
     a=math.pi*i/24;b=math.pi*(i+1)/24
     tube('Right / arched entrance pediment',(29.5+1.9*math.cos(a),-8.02,4.17+.75*math.sin(a)),(29.5+1.9*math.cos(b),-8.02,4.17+.75*math.sin(b)),.10,TILE,8)
 
-# Rear transfer hall envelope: approximate 127x54m; exterior only, no inferred machinery.
-box('Warehouse / lower wall base',(-31.5,33,1.42),(127,54,2.84),ROOF)
-box('Warehouse / corrugated upper shell',(-31.5,33,8.16),(127,54,10.65),SHEET)
-box('Warehouse / blue plinth',(-31.5,33,.54),(127.15,54.15,1.05),BASEBLUE)
+# Photo 6: the west wall continues the line of the terminal office tower.
+# Keep the east wall on the datum used by the photographed canopy and glazing.
+hall_east=32
+hall_width=hall_east-west_end
+hall_center=(west_end+hall_east)/2
+box('Warehouse / lower wall base',(hall_center,33,1.42),(hall_width,54,2.84),ROOF)
+box('Warehouse / corrugated upper shell',(hall_center,33,8.16),(hall_width,54,10.65),SHEET)
+box('Warehouse / blue plinth',(hall_center,33,.54),(hall_width+.15,54.15,1.05),BASEBLUE)
 for i in range(154):
     y=6.25+i*.35
-    box('Warehouse / east vertical sheet seams',(32.035,y,8.23),(.075,.032,10.53),RIB)
-    box('Warehouse / west vertical sheet seams',(-95.035,y,8.23),(.075,.032,10.53),RIB)
-for i in range(363):
-    x=-94.85+i*.35
+    box('Warehouse / east vertical sheet seams',(hall_east+.035,y,8.23),(.075,.032,10.53),RIB)
+    box('Warehouse / west vertical sheet seams',(west_end-.035,y,8.23),(.075,.032,10.53),RIB)
+panel_count=round(hall_width/.35)
+for i in range(panel_count):
+    x=west_end+(i+.5)*hall_width/panel_count
     for y in (5.965,60.035):
         box('Warehouse / end wall sheet seams',(x,y,8.23),(.032,.075,10.53),RIB)
-# Sloped eave closure joins the upper wall to the low-pitch roof.
-poly('Warehouse / eave closure',SHEET,[(-95,6,13.46),(32,6,13.46),(32,60,13.46),(-95,60,13.46),(-95,6,14),(32,6,14),(32,60,13.55),(-95,60,13.55)],[(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)])
-# Low-pitch roof; actual structural spans and unphotographed rear are provisional.
-poly('Warehouse / low pitch roof',RIB,[(-95.25,5.8,14.0),(32.25,5.8,14.0),(32.25,60.2,13.55),(-95.25,60.2,13.55)],[(0,1,2,3)])
-for i in range(128):
-    x=-95+i
+# Sloped closure follows the roof all the way to the west edge.
+eaves=[(west_end,6,14),(hall_east,6,14),(hall_east,60,13.55),(west_end,60,13.55)]
+poly('Warehouse / eave closure',SHEET,[(x,y,13.46) for x,y,z in eaves]+eaves,
+     [(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)])
+poly('Warehouse / low pitch roof',RIB,[(west_end-.25,5.8,14),(hall_east+.25,5.8,14),
+    (hall_east+.25,60.2,13.55),(west_end-.25,60.2,13.55)],[(0,1,2,3)])
+roof_bays=round(hall_width)
+for i in range(roof_bays+1):
+    x=west_end+i*hall_width/roof_bays
     tube('Warehouse / roof standing seams',(x,5.8,14.035),(x,60.2,13.585),.022,METAL,5)
 for y,z in ((5.8,13.97),(60.2,13.52)):
-    box('Warehouse / roof edge fascia',(-31.5,y,z),(127.5,.22,.25),RIB)
-for x in (-95.17,32.17):
+    box('Warehouse / roof edge fascia',(hall_center,y,z),(hall_width+.5,.22,.25),RIB)
+for x in (west_end-.17,hall_east+.17):
     tube('Warehouse / side roof edge',(x,5.8,14.0),(x,60.2,13.55),.09,METAL,8)
 # High strip glazing on the photographed east elevation.
 box('Warehouse / east clerestory recess',(32.10,31.6,11.25),(.09,43.3,1.76),DARK)
@@ -608,8 +677,9 @@ for y in (15,28,41,53):
 for i in range(58):
     box('Warehouse / canopy roof seams',(33.9,12.5+i*.74,4.38),(3.65,.025,.04),ROOF)
 # Side SF sign, modeled lettering rather than a guessed photo texture.
-text('Warehouse / SF side sign','SF EXPRESS',(32.30,44.2,8.65),.95,DARK,rotation=(math.pi/2,0,math.pi/2))
-text('Warehouse / Chinese side sign','顺丰速运' if FONT else 'TRANSFER HALL',(32.32,44.2,7.68),.54,DARK,rotation=(math.pi/2,0,math.pi/2),font=FONT)
+badge('Warehouse / side crest',(32.46,40.7,8.35),1.41,INK,True)
+text('Warehouse / SF side sign','EXPRESS',(32.45,45.25,8.94),1.4,INK,rotation=(math.pi/2,0,math.pi/2))
+text('Warehouse / Chinese side sign','顺 丰 速 运' if FONT else 'TRANSFER HALL',(32.45,45.25,7.66),.95,INK,rotation=(math.pi/2,0,math.pi/2),font=FONT)
 
 # Bridge pier pads and longitudinal beam flanges.
 for y in (-10.5,-22.8,-28.8):
@@ -677,7 +747,6 @@ PANEL=mat('Stair enclosure silver sheet panels',(.53,.65,.68),.5,.38)
 PANELJOINT=mat('Stair enclosure panel joints',(.30,.42,.45),.66,.2)
 CARBLUE=mat('Visitor car blue-gray paint',(.12,.25,.32),.3,.52)
 CARSILVER=mat('Visitor car silver paint',(.54,.61,.61),.29,.60)
-box('Entrance / apron foundation',(-30,-47,-.22),(60,35,.42),GROUND)
 GX,GY=-32.0,-31.5
 # Shared front line Y=-33.1; front and west doors are genuine openings, not a solid glazing cube.
 box('Entrance / guard booth floor',(GX,GY,.07),(4.0,3.2,.14),ROOF)
@@ -717,17 +786,24 @@ box('Entrance / guard booth roof',(GX,GY,2.96),(4.7,3.92,.28),TEAL)
 box('Entrance / booth roof cap',(GX,GY,3.13),(4.85,4.07,.06),METAL)
 box('Entrance / booth sign backing',(GX,-33.48,2.95),(2.3,.045,.26),WHITE)
 text('Entrance / guard booth sign','人员入口' if FONT else 'ENTRY',(GX,-33.52,2.95),.21,DARK,font=FONT)
-# Enclosed stair front is in line with the guard booth. Public access is via booth only.
-box('Entrance / stair enclosure west panels',(-42.43,-27.95,3.75),(.14,10.3,7.5),PANEL)
-box('Entrance / stair enclosure rear panels',(-39.65,-22.65,3.75),(5.7,.14,7.5),PANEL)
-box('Entrance / stair enclosure front panels',(-39.58,-33.10,3.75),(5.70,.14,7.5),PANEL)
-for z in (1.45,2.95,4.45,5.95,7.45):
-    box('Entrance / west panel horizontal joints',(-42.515,-27.95,z),(.025,10.32,.022),PANELJOINT)
+# Keep the tall street-facing screen, but step the side down towards the yard.
+# An open rail above the low return preserves the sight line in bridge photo 2.
+box('Entrance / stair enclosure west panels',(-42.43,-29.78,2.65),(.14,6.64,5.30),PANEL)
+box('Entrance / stair enclosure rear panels',(-38.83,-26.46,2.18),(7.33,.14,4.36),PANEL)
+box('Entrance / stair enclosure front panels',(-39.58,-33.10,3.19),(5.70,.14,6.38),PANEL)
+box('Entrance / front panel horizontal joints',(-39.58,-33.10,6.38),(5.8,.23,.09),CHROME)
+for z in (1.07,2.14,3.21,4.28,5.35):
+    if z<5.3:box('Entrance / west panel horizontal joints',(-42.515,-29.78,z),(.025,6.64,.022),PANELJOINT)
     box('Entrance / front panel horizontal joints',(-39.58,-33.19,z),(5.7,.025,.022),PANELJOINT)
 for x in (-42.4,-41,-39.6,-38.2,-36.8):
-    box('Entrance / front panel vertical joints',(x,-33.19,3.75),(.022,.025,7.48),PANELJOINT)
-for y in (-32.5,-31,-29.5,-28,-26.5,-25,-23.5):
-    box('Entrance / west panel vertical joints',(-42.515,y,3.75),(.025,.022,7.48),PANELJOINT)
+    box('Entrance / front panel vertical joints',(x,-33.19,3.19),(.022,.025,6.38),PANELJOINT)
+for y in (-32.5,-31,-29.5,-28,-26.5):
+    box('Entrance / west panel vertical joints',(-42.515,y,2.65),(.025,.022,5.3),PANELJOINT)
+# The upper flight looks down into an open stairwell, with low return panels.
+for i in range(14):
+    x=-39.96+(i+.5)*run
+    h=mid+(i+1)*rise
+    box('Stairs / return skirt',(x,-26.91,h/2),(run,.095,h),PANEL)
 # Exit cage occupies only the middle cell. Behind it, the booth's west door opens to the stairs.
 TX,TY=-35.35,-32.7
 for x in (-36.55,-34.15):
@@ -750,16 +826,15 @@ box('Entrance / exit crown sign',(TX,-33.60,2.35),(2.25,.08,.28),TEAL)
 text('Entrance / one-way exit label','单向出口' if FONT else 'EXIT ONLY',(TX,-33.66,2.35),.21,WHITE,font=FONT)
 # Rails separate the incoming front door and outgoing turnstile queue.
 handrail('Entrance / entry exit queue divider',(-34.10,-33.3,.02),(-34.10,-39.0,.02))
-# Outside entry marking leads straight into the booth; the left turn happens INSIDE.
-for x in (-33.40,-31.20):
-    box('Entrance / pedestrian continuous edges',(x,-47.0,.021),(.14,27.4,.028),LINE)
-for i in range(11):
-    box('Entrance / pedestrian ladder rungs',(-32.30,-60.3+i*2.5,.022),(2.25,.13,.028),LINE)
-for y in (-40,-35):
-    box('Entrance / entry foot arrows',(-32.3,y,.025),(.12,1.0,.025),GREEN)
-    poly('Entrance / entry foot arrows',GREEN,[(-32.7,y+.35,.041),(-31.9,y+.35,.041),(-32.3,y+.95,.041)],[(0,1,2)])
-box('Entrance / exit outward arrow',(TX,-35.2,.026),(.12,1.1,.026),LINE)
-poly('Entrance / exit outward arrow',LINE,[(TX-.4,-35.6,.042),(TX+.4,-35.6,.042),(TX,-36.2,.042)],[(0,1,2)])
+# Painted ladder terminates at the rotor. The route into the booth is separate.
+for x in (TX-1,TX+1):
+    box('Entrance / pedestrian continuous edges',(x,-47.0,-.004),(.13,27.4,.009),LINE)
+for i in range(17):
+    box('Entrance / pedestrian ladder rungs',(TX,-60.3+i*1.65,-.003),(2,.105,.009),LINE)
+for y in (-49,-40):
+    x=TX-1.85
+    box('Entrance / exit outward arrow',(x,y,-.003),(.14,1.35,.009),LINE)
+    poly('Entrance / exit outward arrow',LINE,[(x-.35,y-.55,.002),(x+.35,y-.55,.002),(x,y-1.28,.002)],[(0,2,1)])
 # Vehicle-only transverse lane under the bridge, between the relocated pier rows.
 box('Circulation / underbridge asphalt surface',(-38.5,-16.2,.035),(29,7.6,.026),ASPHALT)
 for y in (-12.4,-20.0):
@@ -768,31 +843,34 @@ for x in (-50,-40,-30):
     box('Circulation / eastbound underbridge arrows',(x,-16.2,.070),(2.2,.18,.028),LINE)
     poly('Circulation / eastbound underbridge arrows',LINE,[(x+.65,-16.85,.087),(x+.65,-15.55,.087),(x+1.55,-16.2,.087)],[(0,1,2)])
 # Retain the separate car approach to the office, right of the pedestrian facilities.
-for x in (-26.3,-19.7):
+for x in (-20.0,-13.4):
     box('Entrance / vehicle lane edges',(x,-45,.021),(.14,32,.028),LINE)
 for y in (-56,-43):
-    box('Entrance / forward vehicle arrows',(-23,y,.026),(.20,2.4,.03),LINE)
-    poly('Entrance / forward vehicle arrows',LINE,[(-23.70,y+.65,.043),(-22.30,y+.65,.043),(-23,y+1.60,.043)],[(0,1,2)])
-handrail('Entrance / pedestrian roadside separation',(-28,-60,.02),(-28,-34,.02))
-# Blue-white perimeter fence, with the drive-through gate folded aside.
-for a,b,colour in ((-19,-12,BLUE),(-12,-4,WHITE)):
+    box('Entrance / forward vehicle arrows',(-16.7,y,.026),(.20,2.4,.03),LINE)
+    poly('Entrance / forward vehicle arrows',LINE,[(-17.4,y+.65,.043),(-16,y+.65,.043),(-16.7,y+1.60,.043)],[(0,1,2)])
+handrail('Entrance / pedestrian roadside separation',(-29.8,-51,.02),(-29.8,-33.1,.02))
+# Short blue-white mesh return directly beside the booth.
+for a,b,colour in ((-30,-25,BLUE),(-25,-20.3,WHITE),(-13,-4,WHITE)):
+    for layer in range(1,12):
+        z=.15+layer*.17
+        tube('Entrance / mesh weave',(a,-33,z),(b,-33,z),.011,colour,5)
     for x in (a,b):box('Entrance / mesh fence posts',(x,-33,1.13),(.10,.10,2.26),colour)
     for z in (.15,2.2):tube('Entrance / mesh fence horizontal rails',(a,-33,z),(b,-33,z),.025,colour,6)
     for i in range(math.ceil((b-a)/.2)+1):
         x=a+(b-a)*i/math.ceil((b-a)/.2)
         tube('Entrance / mesh fence wires',(x,-33,.15),(x,-33,2.2),.012,colour,5)
-for y in (-33,-37.2):box('Entrance / open gate frame',(-19,y,1.12),(.10,.10,2.24),BLUE)
-for z in (.16,2.15):tube('Entrance / open gate rails',(-19,-33,z),(-19,-37.2,z),.026,BLUE,6)
+for y in (-33,-37.2):box('Entrance / open gate frame',(-20.3,y,1.12),(.10,.10,2.24),BLUE)
+for z in (.16,2.15):tube('Entrance / open gate rails',(-20.3,-33,z),(-20.3,-37.2,z),.026,BLUE,6)
 for i in range(22):
-    y=-33-i*.2;tube('Entrance / open gate mesh',(-19,y,.16),(-19,y,2.15),.012,BLUE,5)
-box('Entrance / barrier operator',(-26.85,-31.3,.60),(.45,.46,1.2),BOOTH)
-box('Entrance / raised barrier arm',(-26.85,-31.3,2.83),(.10,.10,3.50),WHITE)
-for z in (1.35,2.05,2.75,3.45,4.15):box('Entrance / barrier red stripes',(-26.85,-31.3,z),(.115,.115,.23),RED)
+    y=-33-i*.2;tube('Entrance / open gate mesh',(-20.3,y,.16),(-20.3,y,2.15),.012,BLUE,5)
+box('Entrance / barrier operator',(-20.57,-31.3,.60),(.45,.46,1.2),BOOTH)
+box('Entrance / raised barrier arm',(-20.57,-31.3,2.83),(.10,.10,3.50),WHITE)
+for z in (1.35,2.05,2.75,3.45,4.15):box('Entrance / barrier red stripes',(-20.57,-31.3,z),(.115,.115,.23),RED)
 
 # Steel parking canopies on both sides of the approach.
 def parking_canopy(name,x0,x1,y0,y1):
     roof=[(x0,y0,3.45),(x1,y0,3.13),(x1,y1,3.13),(x0,y1,3.45)]
-    poly(name+' / roof',TEAL,roof,[(0,1,2,3),(3,2,1,0)])
+    poly(name+' / roof',TEAL,roof,[(0,1,2,3)])
     for x,z in ((x0,3.45),(x1,3.13)):
         box(name+' / longitudinal eaves',(x,(y0+y1)/2,z),(.13,y1-y0+.2,.18),TEAL)
         for y in (y0+.2,y0+7,y0+14,y0+21,y1-.2):
@@ -801,46 +879,80 @@ def parking_canopy(name,x0,x1,y0,y1):
     for i in range(math.ceil((y1-y0)/.65)+1):
         y=y0+i*.65
         tube(name+' / corrugated roof seams',(x0,y,3.47),(x1,y,3.15),.018,METAL,5)
-    for y in range(int(y0)+2,int(y1),5):
+    for y in range(int(y0)+1,int(y1),4):
         box(name+' / parking bay stripes',((x0+x1)/2,y,.022),(x1-x0-.4,.08,.028),LINE)
-parking_canopy('Entrance / west parking canopy',-55,-45,-59,-31)
-parking_canopy('Entrance / east parking canopy',-13,-5,-59,-35)
+parking_canopy('Entrance / west parking canopy',-49.4,-41.8,-59,-34.2)
+parking_canopy('Entrance / east parking canopy',-28.5,-21.5,-59,-36.5)
 
 # Simple passenger cars for the photographed parking rows; no people/registration details.
 def visitor_car(name,x,y,paint,angle=math.pi/2):
     def p(a,b,c):return (x+a*math.cos(angle)-b*math.sin(angle),y+a*math.sin(angle)+b*math.cos(angle),c)
     def cb(part,c,size,material):box(name+' / '+part,p(*c),size,material,angle)
-    cb('lower body',(0,0,.66),(1.82,4.35,.62),paint)
-    cb('bonnet',(0,-1.64,.98),(1.76,1.02,.15),paint)
-    cb('rear deck',(0,1.65,.96),(1.76,.86,.17),paint)
-    verts=[p(a,b,c) for a,b,c in [(-.83,-1.12,.94),(.83,-1.12,.94),(.83,1.23,.94),(-.83,1.23,.94),(-.70,-.58,1.50),(.70,-.58,1.50),(.70,.74,1.50),(-.70,.74,1.50)]]
-    poly(name+' / sloped cabin',paint,verts,[(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7),(4,5,6,7)])
-    poly(name+' / windscreen',GLASS_DARK,[p(-.72,-1.08,1.00),p(.72,-1.08,1.00),p(.62,-.59,1.47),p(-.62,-.59,1.47)],[(0,1,2,3)])
+    # A tapered shell with rounded bumpers, two different greenhouse profiles,
+    # inset wheel faces and continuous glazing on all four sides.
+    suv=(round(x*10)+round(y))%3!=0
+    rings=[]
+    for z,w,d,r in [(.27,.79,2.08,.19),(.39,.89,2.21,.24),(.68,.935,2.24,.23),(.87,.929,2.20,.21),(.98,.851,2.1,.20),(1.04,.816,1.94,.18)]:
+        rings.append([p(u,v,z) for u,v in round_outline(-w,w,-d,d,r)])
+    n=len(rings[0])
+    for i in range(len(rings)-1):
+        poly(name+' / bodyshell',paint if i else TYRE,rings[i]+rings[i+1],[(k,(k+1)%n,n+(k+1)%n,n+k) for k in range(n)])
+    poly(name+' / bonnet',paint,rings[-1],[tuple(range(n))])
+    top=1.69 if suv else 1.49
+    rear=1.9 if suv else 1.43
+    rear_top=1.57 if suv else .76
+    bottom=[p(u,v,1.01) for u,v in [(-.84,-1.32),(.84,-1.32),(.84,rear),(-.84,rear)]]
+    roof=[p(u,v,top) for u,v in [(-.707,-.54),(.707,-.54),(.707,rear_top),(-.707,rear_top)]]
+    poly(name+' / panoramic glass',GLASS_DARK,bottom+roof,[(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)])
+    for j in range(4):
+        tube(name+' / pillars',bottom[j],roof[j],.043 if j<2 else .077,paint)
+        tube(name+' / brightwork',bottom[j],bottom[(j+1)%4],.021,CHROME)
+    cb('roof',(0,(rear_top-.54)/2,top), (1.45,rear_top+.6,.08),paint)
     for side in (-1,1):
-        poly(name+' / side glazing',GLASS_DARK,[p(side*.842,-.95,1.02),p(side*.842,1.07,1.02),p(side*.712,.71,1.46),p(side*.712,-.56,1.46)],[(0,1,2,3),(3,2,1,0)])
-        for by in (-1.30,1.32):
-            tube(name+' / tyres',p(side*.81,by,.43),p(side*1.00,by,.43),.36,TYRE,16)
-            tube(name+' / wheel rims',p(side*1.005,by,.43),p(side*1.025,by,.43),.22,RIM,12)
-    cb('front grille',(0,-2.20,.67),(1.2,.035,.22),DARK)
-    for xx in (-.65,.65):cb('headlamps',(xx,-2.20,.88),(.36,.045,.19),WHITE)
-for i,(y,paint) in enumerate(((-55,CARBLUE),(-49,CARSILVER),(-43,WHITE),(-37,CARBLUE))):
-    visitor_car('Entrance / west parked car '+str(i+1),-49.6,y,paint)
-visitor_car('Entrance / east parked car',-9.2,-50,WHITE,angle=-math.pi/2)
+        cb('tail lamps',(side*.60,2.203,.817),(.47,.048,.13),PAINT)
+        cb('mirrors',(side*.932,-.91,1.117),(.225,.165,.116),paint)
+        for b in ([.16,1.09] if suv else [.13]):
+            tube(name+' / pillars',p(side*.85,b,1),p(side*.717,b,top),.043,INK)
+        if suv:tube(name+' / roof rails',p(side*.62,-.38,top+.068),p(side*.62,1.44,top+.068),.028,METAL)
+        for b in (-.06,.964):
+            cb('handles',(side*.934,b,.873),(.022,.21,.03),METAL)
+        for by in (-1.37,1.39):
+            tube(name+' / tyres',p(side*.773,by,.35),p(side*.98,by,.35),.36,TYRE,20)
+            tube(name+' / rims',p(side*.982,by,.35),p(side*.99,by,.35),.225,RIM,16)
+            tube(name+' / hubs',p(side*.99,by,.35),p(side*.994,by,.35),.196,DARK,16)
+            for k in range(7):
+                a=k*math.tau/7
+                tube(name+' / spokes',p(side*.996,by,.35),p(side*.996,by+.2*math.sin(a),.35+.2*math.cos(a)),.022,METAL,5)
+    cb('front grille',(0,-2.226,.68),(1.22,.036,.24),INK)
+    for h in (.61,.68,.75):cb('grille bars',(0,-2.25,h),(1.17,.014,.015),METAL)
+    for xx in (-.61,.61):cb('headlamps',(xx,-2.194,.825),(.42,.056,.12),WHITE)
+    cb('rear trim',(0,2.218,.78),(1.5,.026,.05),METAL)
+    cb('rear plate',(0,2.246,.61),(.44,.022,.14),BLUE)
+for i,(y,paint) in enumerate(((-56,CARBLUE),(-52,CARSILVER),(-48,WHITE),(-44,CARBLUE),(-40,WHITE),(-36.5,BLACK))):
+    visitor_car('Entrance / west parked car '+str(i+1),-44.65,y,paint)
+for i,y in enumerate((-55,-47,-39)):
+    visitor_car('Entrance / east parked car '+str(i+1),-25.8,y,WHITE if i!=1 else BLACK,angle=-math.pi/2)
 
 
 # Two front roadside gates: construct in reusable local frontage coordinates,
 # then rotate the entire assembly to face the office facade (negative Y).
 # Gate spacing and road setback remain provisional.
-ROAD=mat('Roadside asphalt',(.19,.205,.21),.96)
+def asphalt(x,y):
+    n=random.randint(-25,25)+int(3*math.sin(x*.06+y*.04))
+    return (112+n,116+n,119+n)
+png(ROOT/'asphalt.png',512,512,asphalt)
+ROAD=mat('Roadside asphalt',(.19,.205,.21),.96,texture='asphalt.png')
 CURB=mat('Roadside pale kerb',(.64,.65,.61),.9)
 BARK=mat('Roadside tree bark',(.22,.16,.10),.95)
-FOLIAGE=[mat('Roadside foliage '+str(i),c,.95) for i,c in enumerate(((.22,.36,.09),(.38,.45,.10),(.16,.31,.12)))]
-box('Roadside / shared external road',(69,0,-.13),(16,170,.24),ROAD)
-box('Roadside / campus verge',(56,0,-.14),(10,170,.3),GROUND)
-for y in range(-83,85,7):box('Roadside / yellow center dashes',(69,y,.012),(.14,3.6,.025),YELLOW)
-for x in (61.3,76.7):box('Roadside / continuous edge lines',(x,0,.012),(.13,170,.025),LINE)
-# Ground extension ties both gates into the existing east service lane.
-# FrontAccess / continuous forecourt below supplies the gate approaches.
+FOLIAGE=[mat('Roadside foliage '+str(i),c,.95) for i,c in enumerate(((.10,.23,.034),(.26,.38,.047),(.06,.19,.03)))]
+# Local frontage coordinates before rotation. Ends cover both flanking lanes.
+box('Roadside / shared external road',(69,-19,-.13),(16,228,.24),ROAD)
+box('Roadside / campus verge',(57.5,-19,-.14),(7,228,.3),GROUND)
+for y in range(-131,95,7):
+    box('Roadside / yellow center dashes',(69,y,-.004),(.14,3.6,.01),YELLOW)
+    for x in (65,73):
+        box('Roadside / lane dashes',(x,y,.012),(.10,3,.025),LINE)
+for x in (61.3,76.7):box('Roadside / continuous edge lines',(x,-19,.012),(.13,228,.025),LINE)
 
 def roadside_gate(number,cy):
     n='Gate'+str(number)
@@ -849,25 +961,26 @@ def roadside_gate(number,cy):
     def gt(part,a,b,r,material):tube(n+' / '+part,pos(*a),pos(*b),r,material,8)
     def caption(part,body,u,v,z,size,material=WHITE):text(n+' / '+part,body,pos(u,v,z),size,material,(math.pi/2,0,math.pi/2),FONT)
     # Walls are outside the two clear access channels, not across the drive.
-    for u,w in ((-11,7),(11,7)):
+    for u in ((-11,11) if number==1 else (11,)):
+        w=7
         gb('monument wall',u,0,1.5,w,.65,3,TILE)
         gb('wall coping',u,0,3.03,w+.12,.77,.12,WHITE)
-        gb('SF sign panel',u,-.35,1.8,5.5,.08,1.18,DARK)
-        caption('SF wall lettering','SF EXPRESS',u,-.405,1.96,.60)
-        caption('Chinese wall lettering','顺丰速运' if FONT else 'SF EXPRESS',u,-.41,1.43,.35)
-    for u in (-7.6,7.6):
-        gb('gate pier',u,0,1.55,.36,.8,3.1,WHITE)
-        caption('entry number',str(number),u,-.43,2.6,.30,DARK)
+        gb('SF sign panel',u,-.35,1.8,4.65,.08,1.26,INK)
+        caption('SF wall lettering','EXPRESS',u+.5,-.405,2,.53)
+        caption('Chinese wall lettering','顺 丰 速 运' if FONT else 'SF EXPRESS',u+.5,-.41,1.53,.35)
+        if number==1:
+            for k,char in enumerate('入口' if u>0 else '访客入口'):
+                caption('wall label',char if FONT else '-',7.93*(1 if u>0 else -1),-.405,2.70-.33*k,.29,PAINT)
     # Zebra crossing across each apron, just before the shared roadside.
     for i in range(18):gb('zebra crossing',-7.3+i*.85,-4.6,.022,.42,3.2,.026,LINE)
     gb('stop line',4,-1.8,.022,5.8,.18,.026,LINE)
-    for u,direction in ((4,1),(-4,-1)):
+    for u,direction in (((4,1),(-4,-1)) if number==1 else ((4,-1),)):
         gb('lane arrow stem',u,4,.025,.15,1.8,.03,LINE)
         poly(n+' / lane arrow head',LINE,[pos(u-.55,4+direction*.5,.043),pos(u+.55,4+direction*.5,.043),pos(u,4+direction*1.5,.043)],[(0,1,2)])
     # Upright barrier arm leaves photographed access usable in this static model.
-    gb('barrier cabinet',1.5,1,.62,.48,.5,1.24,RED)
-    gt('raised barrier arm',(1.5,1,1.1),(1.5,1,5.4),.055,WHITE)
-    for z in (1.7,2.6,3.5,4.4,5.2):gb('arm red band',1.5,1,z,.13,.13,.28,RED)
+    gb('barrier cabinet',1.96,1,.62,.48,.5,1.24,PAINT)
+    gt('raised barrier arm',(1.96,1,1.1),(1.96,1,5.4),.055,WHITE)
+    for z in (1.7,2.6,3.5,4.4,5.2):gb('arm red band',1.96,1,z,.13,.13,.28,RED)
     for u in (-6.7,6.7):
         gb('yellow bollard',u,-.5,.46,.34,.34,.92,YELLOW)
         gb('bollard black stripe',u,-.5,.55,.36,.36,.22,DARK)
@@ -875,7 +988,7 @@ def roadside_gate(number,cy):
     gt('CCTV pole',(6.9,1.2,0),(6.9,1.2,5.7),.065,METAL)
     gt('CCTV crossarm',(6.9,1.2,5.6),(5.9,1.2,5.6),.04,METAL)
     gb('CCTV housing',5.9,1.15,5.55,.25,.55,.21,WHITE)
-    for start,end in ((-7.3,-1.5),(6,7.2)):
+    for start,end in (((6,7.2),) if number==1 else ((-14.4,-1.5),(6,7.2))):
         for z in (.25,1.05):gt('pedestrian rail',(start,-2,z),(end,-2,z),.035,WHITE)
         for i in range(int((end-start)/.27)+1):
             u=start+i*.27;gt('pedestrian uprights',(u,-2,.1),(u,-2,1.05),.02,WHITE)
@@ -888,61 +1001,354 @@ def roadside_gate(number,cy):
         prism(n+' / silver roof cap',outline,3.60,3.70,METAL)
         for u in (-1.1,0,1.1):gt('kiosk window mullions',(u,-1.13,1.0),(u,-1.13,2.75),.035,METAL)
         gb('red fascia band',0,-1.14,2.86,2.25,.04,.06,RED)
-        caption('kiosk SF badge','SF',0,-1.17,3.23,.58)
         caption('kiosk label','保安值班' if FONT else 'SECURITY',0,-1.17,1.48,.22)
     else:
         # Red duty booth and adjacent broad branded entrance wall.
-        gb('red duty booth',-4,1.3,1.22,2.7,2.4,2.44,RED)
+        gb('red duty booth',-4,1.3,1.22,2.7,2.4,2.44,PAINT)
         gb('duty booth front glazing',-4,.075,1.56,2.35,.06,1.2,GLASS)
         gb('duty booth side glazing',-2.62,1.3,1.56,.06,2,1.2,GLASS)
         gb('duty booth roof',-4,1.3,2.52,3.05,2.75,.18,DARK)
         for u in (-5.2,-4,-2.8):gb('booth mullion',u,.02,1.55,.06,.07,1.3,METAL)
         # Faceted peaked canopy matching the photo silhouette.
         poly(n+' / peaked canopy',DARK,[pos(-5.55,-.15,2.65),pos(-2.45,-.15,2.65),pos(-2.45,2.75,2.65),pos(-5.55,2.75,2.65),pos(-4,1.3,3.45)],[(0,1,4),(1,2,4),(2,3,4),(3,0,4)])
-        gb('large SF entrance wall',-10,2.6,2.1,8,.4,4.2,TILE)
-        gb('black entrance fascia',-10,2.6,4.15,8.4,.6,.9,DARK)
-        gb('fascia red line',-10,2.28,3.85,8.2,.04,.07,RED)
-        caption('large SF badge','SF EXPRESS',-10,2.36,2.5,.88,DARK)
-        caption('large Chinese badge','顺丰速运' if FONT else 'SF EXPRESS',-10,2.35,1.45,.55,DARK)
-        caption('fascia slogan','寄快递 找顺丰' if FONT else 'SF EXPRESS',-10,2.25,4.18,.48)
-        caption('exit wall label','出口' if FONT else 'EXIT',8,-.40,2.7,.38,RED)
+        gb('large SF entrance wall',-10,1.15,1.80,8.9,2.3,3.6,TILE)
+        gb('black entrance fascia',-9.4,1.1,3.68,10,2.5,.98,INK)
+        gb('fascia red line',-9.4,-.17,3.34,9.97,.04,.07,PAINT)
+        caption('large SF badge','EXPRESS',-9.15,-.03,2.36,1.03,INK)
+        caption('large Chinese badge','顺 丰 速 运' if FONT else 'SF EXPRESS',-9.15,-.03,1.42,.69,INK)
+        caption('fascia slogan','寄快递 找顺丰' if FONT else 'SF EXPRESS',-9.0,-.18,3.78,.54)
+        for k,char in enumerate('出口' if FONT else 'EXIT'):
+            caption('exit wall label',char,8,-.40,2.64-k*.46,.44,PAINT)
+        gb('hours panel',-5.3,-.18,3.77,.94,.05,.71,WHITE)
+        caption('hours','24',-5.3,-.22,3.77,.56,INK)
     return n
 
-roadside_gate(1,-23)
-roadside_gate(2,45)
-# Continuous roadside boundary between the two access openings.
-for ya,yb in ((-85,-37.5),(-8.5,30.5),(59.5,85)):
+west,east=[cx+25 for cx in GATES]
+roadside_gate(1,west)
+roadside_gate(2,east)
+for ya,yb in ((-133,west-14.5),(west+14.5,east-14.5),(east+14.5,95)):
     box('Roadside / boundary low wall',(54,(ya+yb)/2,.35),(.32,yb-ya,.7),TILE)
     for y in range(math.ceil(ya),math.floor(yb)+1,3):tube('Roadside / boundary posts',(54,y,.6),(54,y,2.5),.045,FENCE)
     for z in (.8,2.4):tube('Roadside / boundary rails',(54,ya,z),(54,yb,z),.026,FENCE)
     for i in range(int((yb-ya)/.3)):
         y=ya+i*.3;tube('Roadside / boundary mesh',(54,y,.7),(54,y,2.4),.012,FENCE,5)
-# Stylized vegetation retains an open line of sight from the road to each gate.
-for i,(x,y) in enumerate(((49,-38),(49,-8),(48,18),(47,58),(46,64))):
-    tube('Roadside / tree trunks',(x,y,0),(x,y,7.5),.18,BARK,9)
-    for j in range(6):
-        a=j*math.tau/6;cx=x+1.5*math.cos(a);cy=y+1.5*math.sin(a)
-        tube('Roadside / tree branches',(x,y,4),(cx,cy,7),.065,BARK,7)
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2,radius=1,location=(cx,cy,7.4+(j%2)*.7))
-        leaf=bpy.context.object;leaf.name='Roadside / tree canopy';leaf.scale=(1.8,1.8,2.8 if i>=3 else 2.1);leaf.data.materials.append(materials[FOLIAGE[i%3]])
-
 # Front frontage placement: local (x,y) -> world (y-25,-12-x).
 # Both gates now face the SAME side as the main office elevation.
 front_transform=Matrix(((0,1,0,-25),(-1,0,0,-12),(0,0,1,0),(0,0,0,1)))
 for (name,material),(verts,faces) in geometry.items():
     if name.startswith(('Gate1 /','Gate2 /','Roadside /')):
         verts[:]=[(y-25,-12-x,z) for x,y,z in verts]
+bpy.context.view_layer.update()  # Resolve newly created text transforms before rotating to street coordinates.
 for obj in list(bpy.context.scene.objects):
     if obj.name.startswith(('Gate1 /','Gate2 /','Roadside /')):
         obj.matrix_world=front_transform @ obj.matrix_world
-# Connect the front access apron to the existing parking and office forecourt.
-box('FrontAccess / continuous forecourt',(-25,-48,-.145),(160,36,.30),GROUND)
+# A single front slab meets the foundation at Y=-29.5 everywhere.
+box('FrontAccess / continuous forecourt',(-44,-47.75,-.22),(228,36.5,.42),GROUND)
+for num,cx in enumerate(GATES,1):
+    for dx in ((-11,11) if num==1 else (11,)):
+        badge('Gate wall crest',(cx+dx-1.11,-66.44,1.81),.50,WHITE)
+badge('Kiosk crest',(GATES[0],-67.2,3.22),.33,WHITE)
+badge('Delivery fascia crest',(GATES[1]-11.85,-66.22,3.75),.32,WHITE)
+badge('Large delivery crest',(GATES[1]-12.15,-66.15,1.93),1.02,INK)
+# Forecourt division at the end of the transverse lane. The truck travels at Y=-24.
+for x in range(-4,36,2):
+    box('Yard / short white separators',(x,-27.45,.012),(.86,.17,.025),LINE)
+# An opaque freestanding screen interrupts this fence. From the loading yard
+# the struts are visible, from the street the lettering faces the right gate.
+for x0,x1 in ((-4,31),(43,50)):
+    for x in range(x0,x1,3):
+        tube('Yard / braced fence posts',(x,-31,0),(x,-31,2.65),.055,FENCE)
+        box('Yard / painted caps',(x,-31,2.7),(.13,.13,.12),PAINT)
+    for i in range(math.ceil((x1-x0)/.13)):
+        x=x0+i*.13
+        tube('Yard / screen mesh',(x,-31,.08),(x,-31,2.6),.012,FENCE,5)
+    for i in range(17):
+        z=.10+i*.155
+        tube('Yard / screen horizontals',(x0,-31,z),(x1,-31,z),.013,FENCE,5)
+for x in (34,19,2):
+    box('Yard / road dividers',(x,-29.7,.39),(1.4,.56,.78),YELLOW)
+handrail('Yard / low divider',(8,-30.8,0),(8,-28.2,0))
+# Placard represented by its layout only; body copy is not legible.
+box('EastYard / framed placard',(50.09,10,1.62),(.10,2.35,1.24),INK)
+box('EastYard / notice board',(50.16,10,1.62),(.045,2.27,1.16),WHITE)
+for i in range(7):
+    box('EastYard / notice rules',(50.19,10,2.03-.133*i),(.012,1.28 if not i else 2.03,.04 if not i else .014),DARK)
+for y in (5.5,14,24,36):
+    vehicle('EastYard / docked box truck',42.6,y,'truck',math.pi/2)
+# Recessed dark weather seals, pendant lamps and reflective tabs on both runs.
+for offset in (0,-64.5):
+    for i in range(12):
+        cx=-25.3+offset+i*4.42
+        for dx in (-1.84,1.84):
+            box('Docks / flexible jambs',(cx+dx,-5.92,2.39),(.22,.26,3.53),INK)
+            for z in (1.2,2.05,2.9,3.75):
+                box('Docks / red tabs',(cx+dx,-6.065,z),(.09,.025,.23),PAINT)
+                box('Docks / white tabs',(cx+dx,-6.065,z+.16),(.09,.025,.09),WHITE)
+        box('Docks / header',(cx,-5.92,4.04),(3.9,.26,.28),INK)
+        tube('Docks / suspended lead',(cx-1.47,-7.7,4.48),(cx-1.47,-7.7,3.37),.024,METAL)
+        tube('Docks / pendant',(cx-1.47,-7.6,3.33),(cx-1.47,-7.81,3.33),.115,INK,10)
+        tube('Docks / diffuser',(cx-1.47,-7.81,3.33),(cx-1.47,-7.82,3.33),.087,WHITE,10)
+        for d in range(4):
+            box('Docks / parking ticks',(cx-2.21,-10.4-d*2.1,.002),(.095,1.18,.015),LINE)
+for x in (-75,-66,-110):
+    vehicle('West / parked van',x,-10.4)
+# Paint along the side access lanes.
+for x in (-141,-133,52):
+    for y in range(-58,-27,6):
+        box('Roadside / lane guides',(x,y,.017),(.1,3,.018),LINE)
+tube('Roadside / green court rail',(-145,-63,3.2),(-145,-1,3.2),.035,FENCE)
+for y in range(-63,0,3):
+    tube('Roadside / green court uprights',(-145,y,0),(-145,y,4.2),.06,FENCE)
+    box('Roadside / court blocks',(-144.5,y,.32),(.30,.32,.64),YELLOW)
+for i in range(27):
+    z=.14+i*.155
+    tube('Roadside / green mesh',(-145,-63,z),(-145,0,z),.014,FENCE,5)
+for i in range(315):
+    y=-63+i*.2
+    tube('Roadside / green mesh',(-145,y,.14),(-145,y,4.18),.012,FENCE,5)
+# Painted tubular street barrier visible near the exit, with an open gap at the crossing.
+for x0,x1 in ((12,36),(59,69)):
+    for i in range((x1-x0)*2):
+        x=x0+i*.5
+        pts=[(x,-88,.02)]+[(x+.25-.24*math.cos(j*math.pi/8),-88,.84+.24*math.sin(j*math.pi/8)) for j in range(9)]+[(x+.5,-88,.02)]
+        for a,b in zip(pts,pts[1:]):tube('Roadside / loop barriers',a,b,.023,WHITE,6)
+    tube('Roadside / barrier rail',(x0,-88,.23),(x1,-88,.23),.05,WHITE)
+# Clustered deciduous crowns and hanging willow sprays, batched per material.
+def tree(x,y,h,willow=False,autumn=False):
+    trunk=(x,y,h*.53)
+    tube('Planting / trunk',(x,y,0),trunk,h*.019,BARK,9)
+    rng=random.Random(int(x*320+y))
+    for j in range(17 if willow else 12):
+        a=j*2.4
+        reach=h*rng.uniform(.08,.26)
+        cx,cy=x+reach*math.cos(a),y+reach*math.sin(a)
+        top=h*rng.uniform(.65,.98)
+        tube('Planting / boughs',(x,y,h*.37),(cx,cy,top),h*.006,BARK,6)
+        for k in range(9):
+            u=cx+rng.uniform(-.1,.1)*h
+            v=cy+rng.uniform(-.1,.1)*h
+            w=top+rng.uniform(-.09,.09)*h
+            r=h*rng.uniform(.06,.115)
+            shade=(GOLD if autumn else FOLIAGE)[rng.randrange(3)]
+            verts=[(u,v,w+r)]
+            for layer in (1,2):
+                for q in range(7):
+                    ang=q*math.tau/7
+                    d=r*rng.uniform(.65,1.12)
+                    verts.append((u+d*math.cos(ang),v+d*math.sin(ang),w+r*(1.55-layer)))
+            verts.append((u,v,w-r*(rng.uniform(1.5,3.1) if willow else 1.2)))
+            faces=[]
+            for q in range(7):
+                b,c=q+1,(q+1)%7+1
+                faces.extend([(0,b,c),(b,b+7,c+7,c),(15,c+7,b+7)])
+            poly('Planting / foliage',shade,verts,faces)
+        if willow:
+            for k in range(32):
+                u=cx+rng.uniform(-1,1)
+                v=cy+rng.uniform(-1,1)
+                tube('Planting / trailing leaves',(cx,cy,top),(u,v,top-h*rng.uniform(.32,.60)),.055,FOLIAGE[k%3],5)
+GOLD=[mat('Autumn leaf '+str(i),c) for i,c in enumerate(((.56,.35,.035),(.36,.31,.05),(.72,.55,.05)))]
+for x,y,h in [(-149,-59,10),(-125,-48,8),(-116,-54,10),(-105,-44,8),(-108,-60,7),(46,1,4.6),(47,30,5),(66,-52,9)]:
+    tree(x,y,h,autumn=x<0)
+tree(55.8,-56,12.2,willow=True)
+tree(60,-52,10,willow=True)
+for x in (-152,-79,2,65):
+    tube('Roadside / utility poles',(x,-69,0),(x,-69,10),.12,METAL)
+    tube('Roadside / crossarms',(x,-70,9.5),(x,-68,9.5),.05,METAL)
+for x1,x2 in ((-152,-79),(-79,2),(2,65)):
+    for i in range(3):
+        def span(t):
+            return (x1+(x2-x1)*t,-69.9+i*.8,9.5-(4+i*.5)*t*(1-t))
+        for j in range(24):tube('Roadside / overhead lines',span(j/24),span((j+1)/24),.024 if i else .044,INK,6)
+# The back in photo 4 and the sign visible through gate 2 are one assembly.
+def welcome_screen():
+    def perforation(x,y):
+        v=55 if ((x+4*(y//8%2))%8-4)**2+(y%8-4)**2<=2 else 187
+        return v,v+7,v+12
+    png(ROOT/'perforated.png',256,256,perforation)
+    panel=mat('Punched aluminium',(.5,.55,.6),.52,.26,'perforated.png')
+    for i in range(9):
+        box('Welcome / perforated panels',(31+(i+.5)*4/3,-31,2.02),(1.326,.14,3.76),panel)
+    for i in range(120):
+        box('Welcome / rear ribs',(31.05+.1*i,-30.91,2.02),(.04,.065,3.76),METAL)
+    for x in (31,35,39,43):
+        box('Welcome / rear columns',(x,-30.82,1.97),(.13,.18,3.96),FENCE)
+        tube('Welcome / rear braces',(x,-29.25,.04),(x,-30.83,3.86),.071,METAL)
+        box('Welcome / anchor pads',(x,-29.25,.025),(.32,.36,.055),DARK)
+        tube('Welcome / cap lamps',(x,-30.84,3.94),(x,-30.84,4.09),.075,RED,12)
+    for z in (.14,3.91):box('Welcome / rails',(37,-31,z),(12.1,.19,.072),DARK)
+    badge('Welcome / emblem',(32.22,-31.19,2.78),1.09)
+    for row,z,size,pitch in [('北京航空转运枢纽',2.89,.62,.77),('欢迎您',1.98,.83,1.38)]:
+        for i,ch in enumerate(row):
+            letter=text('Welcome / raised type',ch,(37+(i-(len(row)-1)/2)*pitch,-31.14,z),size,INK,font=FONT)
+            letter.data.extrude=.055
+            letter.data.offset=.012
+    # Extruded silhouettes in the vertical plane, measured relative to the sign.
+    def relief(points,m,d=.13):
+        n=len(points)
+        if sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(points,points[1:]+points[:1]))<0:points=points[::-1]
+        poly('Welcome / relief',m,[(x,-31-y,z) for y in (.075,d) for x,z in points],
+             [tuple(reversed(range(n))),tuple(range(n,2*n))]+[(i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n)])
+    def bar(x,z,w,h,m,d=.15):box('Welcome / inlay',(x,-31-d,z),(w,.046,h),m)
+    tube('Welcome / sun',(42,-31.08,1.67),(42,-31.13,1.67),.51,PAINT,40)
+    bar(41.08,.62,3.6,.68,INK)
+    for i in range(8):bar(39.37+i*.49,.62,.057,.65,PAINT,.19)
+    bar(41.06,1.19,2.89,.36,INK)
+    for i in range(16):bar(39.72+i*.18,1.17,.081,.065,METAL,.18)
+    for z,w in ((.92,1.93),(1.29,1.58)):
+        relief([(41.06+x*w,z+h) for x,h in [(-1,.17),(-.9,.13),(-.76,.16),(-.69,.26),(.69,.26),(.76,.16),(.9,.13),(1,.17),(.94,.035),(-.94,.035)]],ORANGE,.23)
+    bar(41,.345,3.87,.17,WHITE,.22)
+    bar(36.74,.35,4.64,.13,FOLIAGE[2])
+    bar(36.7,.62,3.44,.13,INK)
+    bar(36.7,.73,3.45,.06,PAINT)
+    for i in range(16):bar(35.12+.21*i,.625,.14,.079,METAL,.18)
+    for i in range(5):bar(35.14+.68*i,.87,.28,.22,ORANGE)
+    for i in range(3):
+        x=35.34+.92*i
+        for a,b in [((x,.71),(x,1.19)),((x,1.19),(x+.33,1.19)),((x+.33,1.19),(x+.33,1.04))]:
+            tube('Welcome / sorter arms',(a[0],-31.2,a[1]),(b[0],-31.2,b[1]),.04,METAL)
+    for i,m in enumerate([PAINT,ORANGE,YELLOW]):
+        relief([(33.25+i*.38+x,.8+z) for x,z in [(0,0),(.24,.32),(.42,.32),(.2,0),(.42,-.32),(.24,-.32)]],m)
+    bar(32.15,.54,2,.09,ORANGE)
+    # Aircraft with swept wings, engine nacelles and a two-tone livery.
+    relief([(41.2,3.06),(42.65,3.61),(42.87,3.6),(41.91,3),(42.41,3.23),(42.28,2.64),(41.56,2.71),(40.32,2.44),(40.88,2.92)],BLUE)
+    relief([(40.25,3.37),(40.44,3.46),(40.72,3.4),(41.94,2.92),(42.48,2.82),(42.21,2.66),(41.37,2.78),(40.54,3.12)],WHITE,.17)
+    relief([(40.29,3.32),(41.55,2.94),(42.33,2.81),(42.23,2.68),(41.42,2.8),(40.56,3.11)],INK,.19)
+    relief([(40.57,3.15),(41.61,2.88),(42.34,2.79),(41.45,2.83)],PAINT,.205)
+    for x,z in [(40.68,2.73),(41.55,3.08)]:
+        tube('Welcome / turbines',(x,-31.16,z),(x,-31.25,z),.105,INK,12)
+    text('Welcome / aircraft tail','SF',(42.19,-31.18,3.02),.165,WHITE)
+welcome_screen()
+# Inside edge of the street fence. Keep the path clear around the back of the kiosk.
+def pedestrian_rail(x,y,dx,dy):
+    count=round(math.hypot(dx,dy)/2.6)
+    def at(t,z):return x+t*dx,y+t*dy,z
+    for z in (.13,1.04):tube('Walk / handrails',at(0,z),at(1,z),.032,WHITE)
+    for i in range(count+1):
+        t=i/count
+        box('Walk / posts',at(t,.56),(.094,.094,1.12),WHITE)
+        box('Walk / caps',at(t,1.13),(.122,.122,.056),WHITE)
+        box('Walk / reflectors',at(t,.88),(.104,.104,.11),ORANGE)
+        if i==count:break
+        for j in range(1,14):
+            u=(i+j/14)/count
+            for bottom,top,m in [(.12,.4,BLUE),(.4,1.04,WHITE)]:
+                box('Walk / pickets',at(u,(bottom+top)/2),(.028,.028,top-bottom),m)
+pedestrian_rail(-33,-62.38,63,0)
+pedestrian_rail(30,-62.38,0,5.8)
+pedestrian_rail(-12,-33,18,0)
+for x in range(-39,34,4):
+    box('Walk / stone piers',(x,-66,1.34),(.47,.46,2.68),TILE)
+    box('Walk / stone caps',(x,-66,2.69),(.55,.55,.115),CURB)
+    for i in range(8):box('Walk / stone joints',(x,-65.766,.3*i+.21),(.466,.012,.018),ROOF)
+box('Walk / planted margin',(-2,-65.48,.015),(70,.69,.06),BARK)
+box('Walk / outside curb',(-2,-65.09,.048),(70,.12,.12),CURB)
+box('Walk / white edge line',(-2,-64.8,.005),(70,.115,.012),LINE)
+for x in (-28,-11,7,25):
+    tube('Walk / poles',(x,-62.08,0),(x,-62.08,7.15),.114,METAL,12)
+    if x==25:continue
+    for i in range(12):
+        def wire(t):return (x+18*t if x!=-28 else x+17*t,-62.08,6.9-1.8*t*(1-t))
+        tube('Walk / overhead cable',wire(i/12),wire((i+1)/12),.021,INK,5)
 
+def pipe_guard(x,y,count):
+    for i in range(count+1):
+        u=x+i*2.5
+        box('Walk / concrete feet',(u,y,.11),(.47,.46,.22),CURB)
+        box('Walk / end posts',(u,y,.46),(.19,.21,.66),DARK)
+        for z in (.35,.63):box('Walk / reflective bands',(u,y,z),(.20,.22,.094),YELLOW)
+    for z in (.28,.705):tube('Walk / crash rails',(x,y,z),(x+count*2.5,y,z),.065,METAL,12)
+pipe_guard(-15,-61.67,8)
+pipe_guard(29.15,-55,2)
+for i in range(12):
+    box('Parking / crossing',(37.6,-39-i*.83,.004),(9.7,.41,.015),LINE)
+for x,y in [(32,-35),(35,-35),(39,-35),(42,-35),(35.5,-55),(43,-49)]:
+    box('Parking / cone base',(x,y,.041),(.48,.48,.092),TYRE)
+    prism('Parking / cones',[(x+u,y+v) for u,v in [(-.16,-.16),(.16,-.16),(.16,.16),(-.16,.16)]],.09,.14,TYRE)
+    poly('Parking / cones',TYRE,[(x+u*r,y+v*r,h) for r,h in [(.165,.12),(.029,.83)] for u,v in [(-1,-1),(1,-1),(1,1),(-1,1)]],[(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7),(4,5,6,7)])
+
+# Open, roofless steel bays in the two rows east of the lawn.
+BAY=mat('Turquoise bay markings',(.01,.39,.38))
+for row,cy in enumerate((-42,-58.95)):
+    for i in range(11):
+        x=6+i*2.6
+        box('Parking / bay stripes',(x,cy,.005),(.07,5.55,.014),BAY if row else LINE)
+        if i%2==0:
+            for y in (cy-2.72,cy+2.72):
+                box('Parking / steel columns',(x,y,1.68),(.093,.093,3.36),DARK)
+                tube('Parking / kick braces',(x,y+(.68 if y<cy else -.68),.02),(x,y,1.94),.042,METAL)
+            box('Parking / transverse beams',(x,cy,3.35),(.11,5.53,.11),DARK)
+        if i==10 or (row and i==9) or (i==3 and not row):continue
+        visitor_car('Parking / commuter',x+1.3,cy+.14*math.sin(i*2),[BLACK,WHITE,CARBLUE,CARSILVER,BLACK,WHITE,PAINT][(i*3+row)%7],0 if row or i%3==1 else math.pi)
+    for y in (cy-2.72,cy+2.72):
+        box('Parking / lintels',(19,y,3.32),(26,.09,.11),DARK)
+visitor_car('Parking / end car',31.68,-52.4,WHITE,math.pi)
+# Kerbed winter planting island. Independent seed keeps other textures stable.
+rng=random.Random(194)
+def lawn_pixel(x,y):
+    n=rng.randint(-31,31)+int(8*math.sin(.14*x+.1*y))
+    return 148+n,123+n,85+n
+png(ROOT/'winter-grass.png',256,256,lawn_pixel)
+GRASS=mat('Dormant grass',(.32,.22,.08),.99,texture='winter-grass.png')
+SNOW=mat('Snow remnants',(.80,.89,.93),.97)
+prism('Garden / planting bed',round_outline(-12,5.6,-55,-33.5,.57),-.01,.105,GRASS)
+for x in (-12,5.6):box('Garden / kerb',(x,-44.25,.082),(.16,21.45,.17),CURB)
+for y in (-55,-33.5):box('Garden / kerb',(-3.2,y,.082),(17.64,.16,.17),CURB)
+for i in range(175):
+    x,y=rng.uniform(-10.4,4),rng.uniform(-53.3,-36)
+    r=rng.uniform(.11,1.53)
+    pts=[]
+    for j in range(18):
+        a=math.tau*j/18
+        d=rng.uniform(.47,1)*r
+        pts.append((x+d*math.cos(a),y+d*.76*math.sin(a),.108+i*.00003))
+    poly('Garden / thawing snow',SNOW,pts,[tuple(range(18))])
+def winter_tree(x,y,h):
+    base=Vector((x,y,.05))
+    fork=base+Vector((rng.uniform(-.4,.4),.08,h*.28))
+    tube('Garden / trunks',base,fork,h*.019,BARK)
+    def branch(start,heading,rise,length,depth):
+        end=start+Vector((math.cos(heading),math.sin(heading),rise)).normalized()*length
+        tube('Garden / branches',start,end,h*.00135*1.74**depth,BARK,5)
+        if depth:
+            for side in (-1,1):
+                branch(end,heading+side*rng.uniform(.21,.98),rng.uniform(.35,2),length*rng.uniform(.58,.81),depth-1)
+    for j in range(6):branch(fork,j*math.pi/3,rng.uniform(.37,1.67),.31*h,4)
+for x,y,h in [(-11,-42,5.8),(-8,-51,5.4),(-9,-48,6),(-6,-40,6.4),(-1,-47,5.1),(2,-39,4),(3,-51,3.3),(-26,-67.3,8),(-10,-67.3,7),(6,-67.3,9),(19,-67.3,7),(31,-67.3,8)]:
+    winter_tree(x,y,h)
+for x,y,h in [(-8,-41,2),(-6,-44,1.35),(1,-41,1.9),(3,-43,4.7),(-2,-38,1.6)]:
+    tree(x,y,h)
+# Distant orange window bays visible beyond the right tower in photos 1, 7 and 8.
+box('Context / adjacent plot',(90,-8,-.23),(40,66,.44),GROUND)
+for x,y,h in [(73,-15,5.2),(76,-20,5.6),(82,-12,4.9),(97,-13,4.5),(100,-14,5.2)]:
+    tree(x,y,h,autumn=True)
+box('Context / distant block',(85,5,6.2),(37,21,12.4),TILE)
+box('Context / rooftop room',(76,6,13.55),(14,11,2.3),ROOF)
+for height in (5.3,8.1,10.9):
+    for i in range(18):
+        x=67.58+2.04*i
+        box('Context / south glazing',(x,-5.55,height),(1.59,.12,2.23),GLASS)
+        box('Context / south fins',(x-.93,-5.68,height),(.36,.49,2.64),ORANGE)
+    for i in range(10):
+        y=-4.42+2.08*i
+        box('Context / west glazing',(66.45,y,height),(.12,1.55,2.23),GLASS)
+        box('Context / west fins',(66.32,y-.9,height),(.49,.34,2.64),ORANGE)
+for z in (3.98,6.78,9.58,12.36):
+    box('Context / reveals',(85,5,z),(37.82,21.82,.18),WHITE)
+for x in (-7,-3,0,2):
+    tube('Garden / stumps',(x,-50,.1),(x,-50,.31),.13,BARK)
+tube('Garden / sign post',(-3,-52,.1),(-3,-52,.65),.022,METAL)
+for x,z,r in [(-3,.72,.186),(-3.14,.84,.068),(-2.86,.84,.068)]:
+    tube('Garden / marker',(x,-52,z),(x,-52.06,z),r,YELLOW,16)
+for x in (-3.07,-2.93):tube('Garden / eyes',(x,-52.06,.74),(x,-52.07,.74),.024,INK)
 # Build batched, named meshes. World-space planar UVs keep tile density consistent.
 for (name,material),(verts,faces) in geometry.items():
     mesh=bpy.data.meshes.new(name)
     mesh.from_pydata(verts,[],faces)
+    mesh.validate(verbose=True)
     mesh.update()
+    if name.startswith('Planting / foliage'):
+        for face in mesh.polygons:face.use_smooth=True
     uv=mesh.uv_layers.new(name='SurfaceUV')
     for face in mesh.polygons:
         normal=face.normal
@@ -955,9 +1361,13 @@ for (name,material),(verts,faces) in geometry.items():
             else:
                 u,v=co.y,co.z
             if material==TILE:
-                uv.data[li].uv=(u/3.2,v/3.2)
+                uv.data[li].uv=(u/2.15,v/2.15)
+            elif material==GROUND:
+                uv.data[li].uv=(u/5.8,v/5.8)
+            elif material==ROAD:
+                uv.data[li].uv=(u/3.5,v/3.5)
             elif material==PAVER:
-                uv.data[li].uv=(u/1.44,v/1.44)
+                uv.data[li].uv=(u/1.06,v/1.06)
             elif material in (GLASS,):
                 uv.data[li].uv=(u/2.2,v/2.4)
             else:
@@ -977,9 +1387,10 @@ for obj in list(bpy.context.scene.objects):
 bpy.ops.object.camera_add(location=(-135,-170,125))
 cam=bpy.context.object
 cam.name='Camera / photographed facade overview'
-cam.rotation_euler=(Vector((-27,2,6))-cam.location).to_track_quat('-Z','Y').to_euler()
+cam.rotation_euler=(Vector((-44,2,6))-cam.location).to_track_quat('-Z','Y').to_euler()
+cam.data.clip_end=600
 cam.data.type='ORTHO'
-cam.data.ortho_scale=235
+cam.data.ortho_scale=302
 bpy.context.scene.camera=cam
 bpy.ops.object.light_add(type='AREA',location=(-45,-35,65))
 bpy.context.object.data.energy=80000
@@ -991,10 +1402,10 @@ bpy.context.object.data.energy=2
 scene=bpy.context.scene
 world=scene.world
 world.use_nodes=True
-world.node_tree.nodes['Background'].inputs[0].default_value=(.65,.75,.9,1)
+world.node_tree.nodes['Background'].inputs[0].default_value=(.55,.75,1,1)
 world.node_tree.nodes['Background'].inputs[1].default_value=.5
 scene.render.engine='CYCLES'
-scene.cycles.samples=16
+scene.cycles.samples=10
 scene.cycles.use_denoising=True
 scene.render.resolution_x=1600
 scene.render.resolution_y=1000
@@ -1002,14 +1413,15 @@ scene.render.resolution_percentage=100
 scene.view_settings.view_transform='AgX'
 scene.render.image_settings.file_format='PNG'
 scene.render.filepath=str(ROOT/'building-preview.png')
-scene['reference_note']='Six user photos: office wings and bridge, ground bridge, east side and front guard booth. Added east office windows, rear corrugated transfer hall, side canopy and security fencing. Rear hall extent, roof and hidden elevations inferred; not a survey model.'
+scene['reference_note']='Photo-guided campus. West hall wall aligned with the west office tower from the silver gate view. Rear hall extent, roof and hidden elevations inferred; not a survey model.'
 bpy.ops.object.select_all(action='DESELECT')
 bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'logistics-building.blend'))
 bpy.ops.export_scene.gltf(filepath=str(ROOT/'logistics-building.glb'),export_format='GLB',export_cameras=False,export_lights=False,export_extras=True)
 mesh_count=sum(1 for o in scene.objects if o.type=='MESH')
 triangles=sum(len(p.vertices)-2 for o in scene.objects if o.type=='MESH' for p in o.data.polygons)
-(ROOT/'building-info.json').write_text(json.dumps({'meshObjects':mesh_count,'triangles':triangles,'glbBytes':(ROOT/'logistics-building.glb').stat().st_size,'sourcePhoto':'reference.jpg','additionalPhotos':['reference-right-bridge.jpg','reference-left-bridge.jpg','reference-ground-bridge.jpg','reference-right-warehouse.jpg','reference-front-entrance.jpg','reference-gate-1.jpg','reference-gate-2.jpg'],'bridgeDeckMeters':5.4,'stairRisers':28,'roadsideGates':{'axis':'front boundary; same east-west road parallel to office facade','centers':[[-48,-66],[20,-66]],'spacing':'provisional, not measured'},'layoutNote':'Guard booth and stair building share front line; booth front entry connects via internal west door to stairs, with separate one-way turnstile exit between booth and stairwell. Vehicle road passes under bridge. Dimensions remain inferred.','estimatedDimensionsMeters':{'frontage':135,'mainDepth':12,'mainHeight':16.7,'rearHallWidth':127,'rearHallDepth':54,'rearHallHeight':14},'accuracy':'Photo-guided approximation; unobserved sides and dimensions inferred.'},indent=2),encoding='utf-8')
+(ROOT/'building-info.json').write_text(json.dumps({'meshObjects':mesh_count,'triangles':triangles,'glbBytes':(ROOT/'logistics-building.glb').stat().st_size,'sourcePhoto':'reference.jpg','additionalPhotos':['reference-right-bridge.jpg','reference-left-bridge.jpg','reference-ground-bridge.jpg','reference-right-warehouse.jpg','reference-front-entrance.jpg','reference-gate-1.jpg','reference-gate-2.jpg','reference-garden.jpg','reference-perimeter.jpg','reference-welcome.jpg'],'bridgeDeckMeters':5.4,'stairRisers':28,'roadsideGates':{'axis':'front boundary; same east-west road parallel to office facade','centers':[[cx,-66] for cx in GATES],'spacing':'provisional, not measured'},'layoutNote':'Guard booth and stair building share front line; booth front entry connects via internal west door to stairs, with separate one-way turnstile exit between booth and stairwell. Vehicle road passes under bridge. After the turnstile, turn left at the perimeter and leave via the right gate. Welcome screen faces this gate behind the parking area. The west hall wall aligns with the office tower at the silver gate. Dimensions remain inferred.','estimatedDimensionsMeters':{'frontage':round(34.5-west_end,2),'mainDepth':12,'mainHeight':16.7,'rearHallWidth':round(hall_width,2),'rearHallDepth':54,'rearHallHeight':14},'accuracy':'Photo-guided approximation; unobserved sides and dimensions inferred.'},indent=2),encoding='utf-8',newline='\n')
 print('BUILDING_EXPORTED',mesh_count,triangles,flush=True)
+if '--assets-only' in sys.argv: sys.exit(0)
 bpy.ops.render.render(write_still=True)
 print('BUILDING_RENDERED',flush=True)
 
@@ -1032,7 +1444,7 @@ scene.render.filepath=str(ROOT/'warehouse-preview.png')
 bpy.ops.render.render(write_still=True)
 print('WAREHOUSE_RENDERED',flush=True)
 
-cam.location=(-22,-75,29)
+cam.location=(-30,-75,27)
 cam.rotation_euler=(Vector((-32,-32,3.8))-cam.location).to_track_quat('-Z','Y').to_euler()
 cam.data.ortho_scale=62
 scene.render.resolution_x=1440
@@ -1043,8 +1455,8 @@ print('ENTRANCE_RENDERED',flush=True)
 
 # Shared-road gate overview, exported model remains unchanged.
 cam.location=(-115,-174,95)
-cam.rotation_euler=(Vector((-25,-48,3))-cam.location).to_track_quat('-Z','Y').to_euler()
-cam.data.ortho_scale=190
+cam.rotation_euler=(Vector((-44,-42,3))-cam.location).to_track_quat('-Z','Y').to_euler()
+cam.data.ortho_scale=270
 scene.render.resolution_x=1500
 scene.render.resolution_y=1000
 scene.render.filepath=str(ROOT/'gates-preview.png')

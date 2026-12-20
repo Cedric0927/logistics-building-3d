@@ -6,18 +6,18 @@ export function createLighting(scene,renderer,stage){
   const artificial=[],emissions=[],windows=[],lightMaterials=new Set();
   const hemisphere=new THREE.HemisphereLight(0xf6faff,0xbab09a,3);scene.add(hemisphere);
   const sun=new THREE.DirectionalLight(0xfff6df,3.2);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
-  Object.assign(sun.shadow.camera,{left:-110,right:110,top:100,bottom:-100,near:1,far:300});sun.shadow.bias=-.0002;sun.shadow.normalBias=.035;sun.target.position.set(-27,0,-16);scene.add(sun,sun.target);
+  Object.assign(sun.shadow.camera,{left:-155,right:155,top:122,bottom:-122,near:1,far:430});sun.shadow.camera.updateProjectionMatrix();sun.shadow.bias=-.0001;sun.shadow.normalBias=.035;sun.target.position.set(-38,0,16);scene.add(sun,sun.target);
   const ambient=new THREE.AmbientLight(0xffffff,.3),moon=new THREE.DirectionalLight(0x9db9ed,0);moon.position.set(22,45,-16);scene.add(ambient,moon);
   const steel=new THREE.MeshStandardMaterial({color:0x39464c,metalness:.65,roughness:.42});
   function body(size,pos,material,parent=fixtures){const m=new THREE.Mesh(new THREE.BoxGeometry(...size),material);m.position.set(...pos);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m}
   function glow(size,pos,color,parent=fixtures){const mat=new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:0,roughness:.35});emissions.push(mat);return body(size,pos,mat,parent)}
   function powered(light,power){artificial.push({light,power});light.intensity=0;return light}
   // Roadside gate fascia lamps follow the existing day/night clock.
-  for(const x of [-48,20]){
-    body([2.2,.12,.22],[x,3.75,67.35],steel);
-    glow([2,.045,.18],[x,3.67,67.35],0xffdfb3);
+  for(const [x,h,z] of [[-137,3.68,67.18],[38.6,4.15,66.25]]){
+    body([2.2,.12,.22],[x,h,z],steel);
+    glow([2,.045,.18],[x,h-.08,z],0xffdfb3);
     const lamp=powered(new THREE.PointLight(0xffdfb3,0,16,2),110);
-    lamp.position.set(x,3.5,69);fixtures.add(lamp);
+    lamp.position.set(x,h-.25,68);fixtures.add(lamp);
   }
   // Under-canopy strips; six shared pools light the twelve loading bays.
   for(let i=0;i<12;i++){
@@ -35,7 +35,7 @@ export function createLighting(scene,renderer,stage){
   }
   // Two yard lights, mounted on real poles with broad downward beams.
   for(const side of [-1,1]){
-    const x=side<0?-101:33,z=23;
+    const x=side<0?-130:33,z=23;
     const pole=new THREE.Mesh(new THREE.CylinderGeometry(.075,.13,10.8,10),steel);pole.position.set(x,5.4,z);pole.castShadow=true;fixtures.add(pole);
     body([.55,.12,.55],[x,.08,z],steel);body([2,.10,.12],[x-side*.9,10.8,z],steel);
     body([1.15,.17,.65],[x-side*1.7,10.75,z],steel);glow([.96,.025,.49],[x-side*1.7,10.65,z],0xffebc6);
@@ -58,7 +58,7 @@ export function createLighting(scene,renderer,stage){
     const p=powered(new THREE.PointLight(0xffe0b8,0,16,2),85);p.position.set(34.3,3.9,z);fixtures.add(p);
   }
   // Guard booth and both parking canopies, separate from the truck headlights.
-  for(const [x,z] of [[-32,33.3],[-49.5,43],[-49.5,54],[-9,46],[-9,55]]){
+  for(const [x,z] of [[-32,33.3],[-45.5,43],[-45.5,54],[-25,46],[-25,55]]){
     const height=x===-32?2.78:2.95;
     body([1.1,.055,.14],[x,height,z],steel);glow([1,.022,.10],[x,height-.04,z],0xffe8bf);
     const p=powered(new THREE.PointLight(0xffe6bc,0,10,2),30);p.position.set(x,height-.16,z);fixtures.add(p);
@@ -77,16 +77,16 @@ export function createLighting(scene,renderer,stage){
   function setHour(hour){
     if(Number.isFinite(lastHour)&&Math.abs(hour-lastHour)<.0001)return;
     lastHour=hour;const p=lightingProfile(hour),theta=(p.hour-6)*Math.PI/12;
-    sun.position.set(-33+Math.cos(theta)*85,Math.sin(theta)*95,50);sun.intensity=p.sun;sun.color.set(p.sunColor);
-    hemisphere.intensity=p.sky;hemisphere.color.set(0xf6faff).lerp(new THREE.Color(0x9fbbe8),p.lamps);hemisphere.groundColor.set(0xbab09a).lerp(new THREE.Color(0x394454),p.lamps);
-    ambient.intensity=p.ambient;moon.intensity=.28*p.lamps;scene.environmentIntensity=p.environment;
+    sun.position.set(-44+Math.cos(theta)*175-63,Math.sin(theta)*190,104);sun.intensity=p.sun*.88;sun.color.set(p.sunColor);
+    hemisphere.intensity=p.sky*.39;hemisphere.color.set(0xf6faff).lerp(new THREE.Color(0x9fbbe8),p.lamps);hemisphere.groundColor.set(0xbab09a).lerp(new THREE.Color(0x394454),p.lamps);
+    ambient.intensity=p.ambient;moon.intensity=.28*p.lamps;scene.environmentIntensity=p.environment*.55;
     for(const {light,power} of artificial)light.intensity=power*p.lamps;
     for(const mat of emissions)mat.emissiveIntensity=3.2*p.lamps;
     for(const mat of lightMaterials){mat.emissive.copy(mat.color);mat.emissiveIntensity=(/Red|Amber/.test(mat.name)?1.5:2.8)*p.lamps+.05}
     winMat.opacity=.85*p.lamps;for(const pane of windows)pane.visible=p.lamps>.005;
     stage.style.setProperty('--sky-top',p.top);stage.style.setProperty('--sky-bottom',p.bottom);
     document.documentElement.dataset.night=p.lamps>.65?'true':'false';
-    renderer.toneMappingExposure=1.05-.12*p.lamps;
+    renderer.toneMappingExposure=.69+.24*p.lamps;
     return p;
   }
   return {bindTruck,bindConveyor,setHour};

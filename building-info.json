@@ -1,7 +1,7 @@
 {
-  "meshObjects": 682,
-  "triangles": 295660,
-  "glbBytes": 15511116,
+  "meshObjects": 1048,
+  "triangles": 585410,
+  "glbBytes": 33862376,
   "sourcePhoto": "reference.jpg",
   "additionalPhotos": [
     "reference-right-bridge.jpg",
@@ -10,7 +10,10 @@
     "reference-right-warehouse.jpg",
     "reference-front-entrance.jpg",
     "reference-gate-1.jpg",
-    "reference-gate-2.jpg"
+    "reference-gate-2.jpg",
+    "reference-garden.jpg",
+    "reference-perimeter.jpg",
+    "reference-welcome.jpg"
   ],
   "bridgeDeckMeters": 5.4,
   "stairRisers": 28,
@@ -18,22 +21,22 @@
     "axis": "front boundary; same east-west road parallel to office facade",
     "centers": [
       [
-        -48,
+        -137,
         -66
       ],
       [
-        20,
+        48,
         -66
       ]
     ],
     "spacing": "provisional, not measured"
   },
-  "layoutNote": "Guard booth and stair building share front line; booth front entry connects via internal west door to stairs, with separate one-way turnstile exit between booth and stairwell. Vehicle road passes under bridge. Dimensions remain inferred.",
+  "layoutNote": "Guard booth and stair building share front line; booth front entry connects via internal west door to stairs, with separate one-way turnstile exit between booth and stairwell. Vehicle road passes under bridge. After the turnstile, turn left at the perimeter and leave via the right gate. Welcome screen faces this gate behind the parking area. The west hall wall aligns with the office tower at the silver gate. Dimensions remain inferred.",
   "estimatedDimensionsMeters": {
-    "frontage": 135,
+    "frontage": 164.15,
     "mainDepth": 12,
     "mainHeight": 16.7,
-    "rearHallWidth": 127,
+    "rearHallWidth": 161.65,
     "rearHallDepth": 54,
     "rearHallHeight": 14
   },
