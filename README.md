@@ -8,6 +8,12 @@
 
 ![建筑模型预览](building-preview.png)
 
+## 自有网站通过 OSS 加载 GLB
+
+如果网站已经使用 Three.js，按 [OSS 接入说明](oss/README.md) 上传一组压缩文件即可。两个原始模型共 38.91 MB，[Brotli 版](oss/br/) 共 5.66 MB，[Gzip 版](oss/gzip/) 共 10.80 MB。两套解压后都与根目录的 GLB 逐字节一致。上传时请匹配 `Content-Encoding`，保留原有跨域和访问权限配置。
+
+仓库自带的网页继续使用根目录的原始 GLB，直接运行 `npm start` 即可预览。更新原始模型后运行 `npm run build:oss`，单独校验压缩版可运行 `npm run verify:oss`。
+
 ## 西侧与后库
 
 选择“西侧与后库”或使用 `?view=westHall` 俯看银色岗亭一侧的楼体衔接。机位 6 可与街对面的实拍对照。按这张照片推断，西端塔楼侧墙与后库西墙同线。两者共用 `west_end`，后库从西端延续到原有东墙，东侧雨棚和高窗保留原位。库房的深度、高度、东侧退进和西墙细部仍为估算。
@@ -19,7 +25,7 @@
 - 立面补齐左端窗塔后一段楼体，右端门楣加入 D 字，修正蓝窗分格、上悬窗、门柱和墙面标志。天桥右侧双面显示提示文字，遮挡部分的文字为推定。
 - 保留正面银色围护，降低靠月台一面的围护。白色地面通道对准旋转出口，入口剖视中的绿色路线单独表示进亭上楼。
 - 两门根据楼角在照片中的左右关系暂放在两端外侧。当前门距 185 米、办公楼正面约 164 米、左端五个窗间均为建模假设。围栏转折、绿化、车位和车辆为视觉近似。后库背面、屋面及内部没有实景测量。
-- 导出建筑后执行 `node verify.mjs --update` 和 `npm test`。如改变门坐标，还需同步校准灯光、机位和通行测试。
+- 导出建筑后依次执行 `npm run build:oss`、`node verify.mjs --update` 和 `npm test`。如改变门坐标，还需同步校准灯光、机位和通行测试。
 
 ## 下班步行与右侧门
 
@@ -204,7 +210,7 @@ blender --background --factory-startup --python create-building.py
 blender --background --factory-startup --python create-building.py -- --font /path/to/chinese-font.ttf
 ```
 
-若没有中文字体，脚本使用英文装卸口标识。重新生成后如要更新文件校验值，运行 `node verify.mjs --update`。
+若没有中文字体，脚本使用英文装卸口标识。重新生成 GLB 后运行 `npm run build:oss`，再运行 `node verify.mjs --update` 更新校验值。
 
 ## 复原范围
 

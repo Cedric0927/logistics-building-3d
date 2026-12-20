@@ -9,6 +9,8 @@
   },
   "scripts": {
     "start": "node serve.mjs",
-    "test": "node verify.mjs && node --test simulation.test.mjs lighting.test.mjs circulation.test.mjs"
+    "build:oss": "node oss-models.mjs --build",
+    "verify:oss": "node oss-models.mjs",
+    "test": "node verify.mjs && node oss-models.mjs && node --test simulation.test.mjs lighting.test.mjs circulation.test.mjs"
   }
 }

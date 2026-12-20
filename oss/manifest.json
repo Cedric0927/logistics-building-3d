@@ -1,0 +1,46 @@
+{
+  "refined-equipment.glb": {
+    "bytes": 5046348,
+    "sha256": "7096c2f94eeccd66a5dfbe09197d2fee73eafd378c1f31ef66b3f3a102d9b8be",
+    "gzip": {
+      "file": "gzip/refined-equipment.glb.gz",
+      "bytes": 1453348,
+      "sha256": "e19802050f0e02966675775e22026fcbd7f9174e9bb6f0000b557625c45a5ddd",
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Type": "model/gltf-binary"
+      }
+    },
+    "br": {
+      "file": "br/refined-equipment.glb.br",
+      "bytes": 679124,
+      "sha256": "985217b1095dfbcb14fe433407f9bb5df78981131b8c62cb6ea07b60e61a1d05",
+      "headers": {
+        "Content-Encoding": "br",
+        "Content-Type": "model/gltf-binary"
+      }
+    }
+  },
+  "logistics-building.glb": {
+    "bytes": 33862376,
+    "sha256": "0fcf22a3734c3338c66eb152f30b327289bca69fb39a8558d320a0719ab67324",
+    "gzip": {
+      "file": "gzip/logistics-building.glb.gz",
+      "bytes": 9343134,
+      "sha256": "c726fb0b18a1f00530f81bc65da10deaa6757b639955ab7775a3d9bf55fea207",
+      "headers": {
+        "Content-Encoding": "gzip",
+        "Content-Type": "model/gltf-binary"
+      }
+    },
+    "br": {
+      "file": "br/logistics-building.glb.br",
+      "bytes": 4981737,
+      "sha256": "a81b44588814e61b5a222fb011e7b284896a97d3b8bc46e88ad38cd724e10134",
+      "headers": {
+        "Content-Encoding": "br",
+        "Content-Type": "model/gltf-binary"
+      }
+    }
+  }
+}
